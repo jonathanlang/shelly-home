@@ -1,0 +1,184 @@
+/* See the Tailwind configuration guide for advanced usage
+   https://tailwindcss.com/docs/configuration */
+
+@import "tailwindcss" source(none);
+@source "../css";
+@source "../js";
+@source "../../lib/shelly_home_web";
+/* Required for Tailwind to automatically pick up changes in colocated CSS files in dev */
+@source "../../_build/dev/phoenix-colocated/shelly_home/*/";
+
+/* A Tailwind plugin that makes "hero-#{ICON}" classes available.
+   The heroicons installation itself is managed by your mix.exs */
+@plugin "../vendor/heroicons";
+
+/* daisyUI Tailwind Plugin (resolved relative to this file, deps live in ../../deps). */
+@plugin "../../deps/daisyui/packages/bundle/daisyui" {
+  themes: false;
+}
+
+/* Dark theme: deep slate with an electric cyan accent. */
+@plugin "../../deps/daisyui/packages/bundle/daisyui-theme" {
+  name: "dark";
+  default: false;
+  prefersdark: true;
+  color-scheme: "dark";
+  --color-base-100: oklch(22% 0.018 260);
+  --color-base-200: oklch(18.5% 0.016 260);
+  --color-base-300: oklch(28% 0.02 260);
+  --color-base-content: oklch(94% 0.01 250);
+  --color-primary: oklch(76% 0.14 215);
+  --color-primary-content: oklch(18% 0.03 230);
+  --color-secondary: oklch(72% 0.12 290);
+  --color-secondary-content: oklch(18% 0.03 290);
+  --color-accent: oklch(78% 0.16 160);
+  --color-accent-content: oklch(18% 0.03 160);
+  --color-neutral: oklch(32% 0.02 260);
+  --color-neutral-content: oklch(94% 0.01 250);
+  --color-info: oklch(74% 0.13 240);
+  --color-info-content: oklch(18% 0.03 240);
+  --color-success: oklch(76% 0.16 160);
+  --color-success-content: oklch(18% 0.04 160);
+  --color-warning: oklch(80% 0.16 80);
+  --color-warning-content: oklch(22% 0.05 80);
+  --color-error: oklch(68% 0.2 20);
+  --color-error-content: oklch(98% 0.01 20);
+  --radius-selector: 0.5rem;
+  --radius-field: 0.625rem;
+  --radius-box: 1rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+/* Light theme: warm off-white with a deep blue accent. */
+@plugin "../../deps/daisyui/packages/bundle/daisyui-theme" {
+  name: "light";
+  default: true;
+  prefersdark: false;
+  color-scheme: "light";
+  --color-base-100: oklch(99% 0.003 250);
+  --color-base-200: oklch(96.5% 0.005 250);
+  --color-base-300: oklch(91% 0.008 250);
+  --color-base-content: oklch(24% 0.02 260);
+  --color-primary: oklch(55% 0.16 240);
+  --color-primary-content: oklch(98% 0.01 240);
+  --color-secondary: oklch(55% 0.14 290);
+  --color-secondary-content: oklch(98% 0.01 290);
+  --color-accent: oklch(60% 0.15 160);
+  --color-accent-content: oklch(98% 0.01 160);
+  --color-neutral: oklch(40% 0.02 260);
+  --color-neutral-content: oklch(98% 0 0);
+  --color-info: oklch(58% 0.15 240);
+  --color-info-content: oklch(98% 0.01 240);
+  --color-success: oklch(60% 0.15 160);
+  --color-success-content: oklch(98% 0.01 160);
+  --color-warning: oklch(72% 0.16 70);
+  --color-warning-content: oklch(25% 0.05 70);
+  --color-error: oklch(58% 0.22 25);
+  --color-error-content: oklch(98% 0.01 25);
+  --radius-selector: 0.5rem;
+  --radius-field: 0.625rem;
+  --radius-box: 1rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+/* Add variants based on LiveView classes */
+@custom-variant phx-click-loading (.phx-click-loading&, .phx-click-loading &);
+@custom-variant phx-submit-loading (.phx-submit-loading&, .phx-submit-loading &);
+@custom-variant phx-change-loading (.phx-change-loading&, .phx-change-loading &);
+
+/* Use the data attribute for dark mode  */
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+/* Make LiveView wrapper divs transparent for layout */
+[data-phx-session], [data-phx-teleported-src] { display: contents }
+
+/* ---------------------------------------------------------------------------
+   Shelly Home
+   --------------------------------------------------------------------------- */
+
+:root {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Inter, Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+html {
+  font-family: var(--font-sans);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  min-height: 100dvh;
+  background-color: var(--color-base-200);
+  background-image:
+    radial-gradient(60rem 30rem at 15% -10%, color-mix(in oklch, var(--color-primary) 18%, transparent), transparent 60%),
+    radial-gradient(40rem 24rem at 95% 0%, color-mix(in oklch, var(--color-secondary) 12%, transparent), transparent 60%);
+  background-repeat: no-repeat;
+}
+
+/* soft card surface used for panels and the table */
+.surface {
+  background-color: color-mix(in oklch, var(--color-base-100) 92%, transparent);
+  border: 1px solid color-mix(in oklch, var(--color-base-content) 8%, transparent);
+  box-shadow:
+    0 1px 0 color-mix(in oklch, var(--color-base-content) 3%, transparent),
+    0 10px 30px -18px color-mix(in oklch, var(--color-base-content) 30%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+/* pulse for the live indicator */
+@keyframes sh-ping {
+  0% { transform: scale(1); opacity: 0.8; }
+  100% { transform: scale(2.4); opacity: 0; }
+}
+.live-dot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: currentColor;
+  animation: sh-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+/* selected table rows get a left accent */
+tr.is-selected td:first-child {
+  box-shadow: inset 3px 0 0 var(--color-primary);
+}
+
+/* rows fade in when they appear */
+@keyframes sh-rise {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+.rise { animation: sh-rise 0.35s ease-out both; }
+
+/* floating action bar: centered via transform, entrance animation */
+@keyframes sh-float-in {
+  from { opacity: 0; transform: translate(-50%, 12px) scale(0.98); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+.float-in {
+  transform: translate(-50%, 0);
+  animation: sh-float-in 0.25s ease-out both;
+}
+
+/* signal bars */
+.sig { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; }
+.sig > i { width: 3px; border-radius: 1px; background: color-mix(in oklch, var(--color-base-content) 18%, transparent); }
+.sig > i:nth-child(1) { height: 4px; }
+.sig > i:nth-child(2) { height: 6px; }
+.sig > i:nth-child(3) { height: 9px; }
+.sig > i:nth-child(4) { height: 12px; }
+.sig[data-level="1"] > i:nth-child(-n+1),
+.sig[data-level="2"] > i:nth-child(-n+2),
+.sig[data-level="3"] > i:nth-child(-n+3),
+.sig[data-level="4"] > i:nth-child(-n+4) { background: var(--color-success); }
+.sig[data-level="1"] > i:nth-child(1) { background: var(--color-warning); }

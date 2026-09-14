@@ -1,0 +1,800 @@
+defmodule ShellyHomeWeb.DashboardLive do
+  use ShellyHomeWeb, :live_view
+
+  alias ShellyHome.Devices
+  alias ShellyHome.Shelly.{Actions, Device}
+
+  @refresh_after_action_ms 2_000
+
+  @impl true
+  def mount(_params, _session, socket) do
+    if connected?(socket), do: Devices.subscribe()
+
+    socket =
+      socket
+      |> assign(:page_title, "Dashboard")
+      |> assign(:filter, "")
+      |> assign(:selected, MapSet.new())
+      |> assign(:results, %{})
+      |> assign(:running, nil)
+      |> apply_snapshot(Devices.snapshot())
+
+    {:ok, socket}
+  end
+
+  # -- PubSub -----------------------------------------------------------------
+
+  @impl true
+  def handle_info({:devices, snapshot}, socket) do
+    {:noreply, apply_snapshot(socket, snapshot)}
+  end
+
+  def handle_info({:refresh_after_action, ips}, socket) do
+    Devices.refresh(Devices, ips)
+    {:noreply, socket}
+  end
+
+  # -- events -----------------------------------------------------------------
+
+  @impl true
+  def handle_event("scan", _params, socket) do
+    Devices.scan()
+    {:noreply, socket}
+  end
+
+  def handle_event("refresh", _params, socket) do
+    Devices.refresh()
+    {:noreply, socket}
+  end
+
+  def handle_event("filter", %{"filter" => filter}, socket) do
+    {:noreply, socket |> assign(:filter, filter) |> assign_visible()}
+  end
+
+  def handle_event("toggle", %{"ip" => ip}, socket) do
+    selected =
+      if MapSet.member?(socket.assigns.selected, ip),
+        do: MapSet.delete(socket.assigns.selected, ip),
+        else: MapSet.put(socket.assigns.selected, ip)
+
+    {:noreply, assign(socket, :selected, selected)}
+  end
+
+  def handle_event("toggle_all", _params, socket) do
+    visible_ips =
+      socket.assigns.visible
+      |> Enum.filter(& &1.supported?)
+      |> MapSet.new(& &1.ip)
+
+    selected =
+      if MapSet.subset?(visible_ips, socket.assigns.selected),
+        do: MapSet.difference(socket.assigns.selected, visible_ips),
+        else: MapSet.union(socket.assigns.selected, visible_ips)
+
+    {:noreply, assign(socket, :selected, selected)}
+  end
+
+  def handle_event("clear_selection", _params, socket) do
+    {:noreply, assign(socket, :selected, MapSet.new())}
+  end
+
+  def handle_event("run", %{"action" => name}, socket) do
+    case {Actions.parse(name), socket.assigns.running} do
+      {nil, _} ->
+        {:noreply, put_flash(socket, :error, "Unknown action")}
+
+      {_action, running} when not is_nil(running) ->
+        {:noreply, put_flash(socket, :error, "Another action is still running")}
+
+      {action, nil} ->
+        targets =
+          socket.assigns.devices
+          |> Enum.filter(&MapSet.member?(socket.assigns.selected, &1.ip))
+
+        if targets == [] do
+          {:noreply, put_flash(socket, :error, "No devices selected")}
+        else
+          socket =
+            socket
+            |> assign(:running, action)
+            |> assign(:results, %{})
+            |> clear_flash()
+            |> start_async(:batch, fn -> run_batch(targets, action) end)
+
+          {:noreply, socket}
+        end
+    end
+  end
+
+  # -- async batch ------------------------------------------------------------
+
+  @impl true
+  def handle_async(:batch, {:ok, {action, results}}, socket) do
+    ok = Enum.count(results, fn {_ip, {status, _}} -> status == :ok end)
+    failed = map_size(results) - ok
+    label = Actions.label(action)
+
+    summary =
+      case failed do
+        0 -> "#{label}: #{ok} device(s) done"
+        n -> "#{label}: #{ok} done, #{n} failed"
+      end
+
+    Process.send_after(
+      self(),
+      {:refresh_after_action, Map.keys(results)},
+      @refresh_after_action_ms
+    )
+
+    socket =
+      socket
+      |> assign(:running, nil)
+      |> assign(:results, results)
+      |> put_flash(if(failed == 0, do: :info, else: :error), summary)
+
+    {:noreply, socket}
+  end
+
+  def handle_async(:batch, {:exit, reason}, socket) do
+    socket =
+      socket
+      |> assign(:running, nil)
+      |> put_flash(:error, "Batch action crashed: #{inspect(reason)}")
+
+    {:noreply, socket}
+  end
+
+  defp run_batch(targets, action) do
+    results =
+      targets
+      |> Task.async_stream(fn device -> {device.ip, Actions.run(device, action)} end,
+        max_concurrency: 8,
+        ordered: false,
+        timeout: 60_000,
+        on_timeout: :kill_task
+      )
+      |> Enum.zip(targets)
+      |> Map.new(fn
+        {{:ok, {ip, result}}, _} -> {ip, result}
+        {{:exit, _}, device} -> {device.ip, {:error, "timeout"}}
+      end)
+
+    {action, results}
+  end
+
+  # -- assigns helpers --------------------------------------------------------
+
+  defp apply_snapshot(socket, snapshot) do
+    known = MapSet.new(snapshot.devices, & &1.ip)
+
+    socket
+    |> assign(:devices, snapshot.devices)
+    |> assign(:scanning?, snapshot.scanning?)
+    |> assign(:refreshing?, snapshot.refreshing?)
+    |> assign(:last_scan, snapshot.last_scan)
+    |> assign(:last_refresh, snapshot.last_refresh)
+    |> assign(:selected, MapSet.intersection(socket.assigns.selected, known))
+    |> assign_visible()
+    |> assign_stats()
+  end
+
+  defp assign_visible(socket) do
+    filter = socket.assigns.filter |> String.trim() |> String.downcase()
+
+    visible =
+      if filter == "" do
+        socket.assigns.devices
+      else
+        Enum.filter(socket.assigns.devices, fn d ->
+          [Device.display_name(d), d.ip, d.model, d.app, d.id, d.fw_version]
+          |> Enum.reject(&is_nil/1)
+          |> Enum.any?(&String.contains?(String.downcase(&1), filter))
+        end)
+      end
+
+    assign(socket, :visible, visible)
+  end
+
+  defp assign_stats(socket) do
+    devices = socket.assigns.devices
+
+    assign(socket, :stats, %{
+      total: length(devices),
+      online: Enum.count(devices, & &1.online),
+      updates: Enum.count(devices, &(&1.updates.stable != nil)),
+      restart: Enum.count(devices, & &1.restart_required)
+    })
+  end
+
+  # -- template ---------------------------------------------------------------
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash}>
+      <div class="space-y-6">
+        <%!-- page header --%>
+        <div class="flex flex-wrap items-end justify-between gap-4">
+          <div class="space-y-1">
+            <div class="flex items-center gap-3">
+              <h1 class="text-3xl font-semibold tracking-tight">Devices</h1>
+              <span class="inline-flex items-center gap-2 rounded-full border border-base-content/10 bg-base-100/60 px-2.5 py-1 text-xs text-base-content/70">
+                <span class={[
+                  "relative inline-flex size-2 rounded-full",
+                  cond do
+                    @scanning? or @refreshing? -> "bg-primary text-primary live-dot"
+                    @stats.online > 0 -> "bg-success text-success live-dot"
+                    true -> "bg-base-content/30"
+                  end
+                ]} />
+                <%= cond do %>
+                  <% @scanning? -> %>
+                    scanning subnet
+                  <% @refreshing? -> %>
+                    refreshing
+                  <% @last_refresh -> %>
+                    live · updated <.local_time id="last-refresh" at={@last_refresh} />
+                  <% true -> %>
+                    idle
+                <% end %>
+              </span>
+            </div>
+            <p class="text-sm text-base-content/60">
+              Every Shelly on your local network, with the settings you actually care about.
+            </p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              id="btn-refresh"
+              type="button"
+              class="btn btn-sm btn-ghost gap-1.5 rounded-full"
+              phx-click="refresh"
+              disabled={@refreshing? or @scanning?}
+            >
+              <.icon
+                name="hero-arrow-path"
+                class={["size-4", @refreshing? && "motion-safe:animate-spin"]}
+              /> Refresh
+            </button>
+            <button
+              id="btn-scan"
+              type="button"
+              class="btn btn-sm btn-primary gap-1.5 rounded-full shadow-md shadow-primary/25"
+              phx-click="scan"
+              disabled={@scanning?}
+            >
+              <span :if={@scanning?} class="loading loading-spinner loading-xs" />
+              <.icon :if={!@scanning?} name="hero-magnifying-glass" class="size-4" />
+              {if @scanning?, do: "Scanning…", else: "Scan network"}
+            </button>
+          </div>
+        </div>
+
+        <%!-- stats --%>
+        <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <.stat
+            label="Discovered"
+            value={@stats.total}
+            icon="hero-cpu-chip"
+            caption="devices on the subnet"
+          />
+          <.stat
+            label="Online"
+            value={@stats.online}
+            icon="hero-signal"
+            tone={:success}
+            caption={"of #{@stats.total} reachable"}
+          />
+          <.stat
+            label="Updates"
+            value={@stats.updates}
+            icon="hero-arrow-down-tray"
+            tone={:warning}
+            caption="stable firmware available"
+          />
+          <.stat
+            label="Restart pending"
+            value={@stats.restart}
+            icon="hero-power"
+            tone={:info}
+            caption="config change not yet applied"
+          />
+        </div>
+
+        <%!-- table card --%>
+        <div class="surface overflow-hidden rounded-2xl">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-base-content/5 px-4 py-3">
+            <form id="filter-form" phx-change="filter" phx-submit="filter" class="w-full sm:w-80">
+              <label class="input input-sm flex w-full items-center gap-2 rounded-full bg-base-200/60">
+                <.icon name="hero-magnifying-glass" class="size-4 opacity-50" />
+                <input
+                  id="filter"
+                  type="text"
+                  name="filter"
+                  value={@filter}
+                  placeholder="Filter by name, IP, model…"
+                  phx-debounce="150"
+                  class="grow"
+                  autocomplete="off"
+                />
+                <kbd :if={@filter != ""} class="kbd kbd-xs opacity-60">{length(@visible)}</kbd>
+              </label>
+            </form>
+            <p class="text-xs text-base-content/50">
+              {length(@visible)} shown · auto-refresh every 30 s · click a row to select
+            </p>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table id="devices" class="table w-full">
+              <thead>
+                <tr class="text-[11px] uppercase tracking-wider text-base-content/50">
+                  <th class="w-10 pl-4">
+                    <input
+                      id="select-all"
+                      type="checkbox"
+                      class="checkbox checkbox-primary checkbox-sm"
+                      phx-click="toggle_all"
+                      checked={all_visible_selected?(@visible, @selected)}
+                    />
+                  </th>
+                  <th>Device</th>
+                  <th>IP</th>
+                  <th>Firmware</th>
+                  <th>Outputs</th>
+                  <th class="text-center">Bluetooth</th>
+                  <th class="text-center">AP</th>
+                  <th class="text-center">Auto-update</th>
+                  <th class="text-center">Eco</th>
+                  <th class="text-center">Matter</th>
+                  <th class="pr-4">Signal</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :if={@visible == []}>
+                  <td colspan="11" class="py-16">
+                    <div class="flex flex-col items-center gap-3 text-center text-base-content/60">
+                      <%= cond do %>
+                        <% @scanning? -> %>
+                          <span class="loading loading-ring loading-lg text-primary" />
+                          <p class="text-sm">Probing 192.168.1.1–254 for Shelly devices…</p>
+                        <% @devices == [] -> %>
+                          <.icon name="hero-cpu-chip" class="size-10 opacity-30" />
+                          <p class="text-sm">
+                            No devices yet. Start a scan to discover your Shellys.
+                          </p>
+                        <% true -> %>
+                          <.icon name="hero-funnel" class="size-10 opacity-30" />
+                          <p class="text-sm">Nothing matches “{@filter}”.</p>
+                      <% end %>
+                    </div>
+                  </td>
+                </tr>
+                <tr
+                  :for={device <- @visible}
+                  id={"device-#{dom_ip(device.ip)}"}
+                  phx-click={device.supported? && "toggle"}
+                  phx-value-ip={device.ip}
+                  class={[
+                    "rise group border-b border-base-content/5 transition-colors last:border-0",
+                    device.supported? && "cursor-pointer hover:bg-base-content/[0.03]",
+                    MapSet.member?(@selected, device.ip) && "is-selected bg-primary/[0.06]",
+                    !device.online && "opacity-45"
+                  ]}
+                >
+                  <td class="pl-4">
+                    <%!-- no own phx-click: the click bubbles to the row, which toggles selection --%>
+                    <input
+                      type="checkbox"
+                      class="checkbox checkbox-primary checkbox-sm"
+                      checked={MapSet.member?(@selected, device.ip)}
+                      disabled={!device.supported?}
+                    />
+                  </td>
+                  <td class="min-w-56">
+                    <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span class="font-medium tracking-tight">{Device.display_name(device)}</span>
+                      <.chip :if={!device.online} tone={:ghost} title={device.error}>offline</.chip>
+                      <.chip :if={!device.supported?} tone={:ghost}>Gen1 · read-only</.chip>
+                      <.chip :if={device.restart_required} tone={:info}>restart pending</.chip>
+                    </div>
+                    <div class="mt-0.5 flex items-center gap-1.5 text-[11px] text-base-content/50">
+                      <span class="font-medium text-base-content/60">{device.app || device.model}</span>
+                      <span>·</span>
+                      <span class="font-mono">{device.id}</span>
+                    </div>
+                    <.result result={@results[device.ip]} />
+                  </td>
+                  <td>
+                    <a
+                      href={"http://#{device.ip}"}
+                      target="_blank"
+                      rel="noopener"
+                      onclick="event.stopPropagation()"
+                      class="inline-flex items-center gap-1 font-mono text-xs text-base-content/80 hover:text-primary"
+                    >
+                      {device.ip}
+                      <.icon
+                        name="hero-arrow-top-right-on-square"
+                        class="size-3 opacity-0 transition-opacity group-hover:opacity-60"
+                      />
+                    </a>
+                  </td>
+                  <td>
+                    <div class="font-mono text-xs">{device.fw_version || "—"}</div>
+                    <div
+                      :if={device.updates.stable || device.updates.beta}
+                      class="mt-1 flex flex-wrap gap-1"
+                    >
+                      <.chip :if={device.updates.stable} tone={:warning}>
+                        <.icon name="hero-arrow-up-circle" class="size-3" /> {device.updates.stable}
+                      </.chip>
+                      <.chip :if={device.updates.beta} tone={:ghost}>β {device.updates.beta}</.chip>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="flex flex-wrap gap-1">
+                      <.output :for={output <- device.outputs} output={output} />
+                      <span :if={device.outputs == []} class="text-xs text-base-content/30">—</span>
+                    </div>
+                  </td>
+                  <td class="text-center"><.setting value={device.ble} /></td>
+                  <td class="text-center"><.setting value={device.ap} /></td>
+                  <td class="text-center">
+                    <.setting
+                      value={device.auto_update && device.auto_update.enabled}
+                      hint={device.auto_update && device.auto_update.stage}
+                    />
+                  </td>
+                  <td class="text-center"><.setting value={device.eco_mode} /></td>
+                  <td class="text-center">
+                    <.setting
+                      value={device.matter && device.matter.enabled}
+                      hint={
+                        device.matter && device.matter.fabrics && "#{device.matter.fabrics} fabric(s)"
+                      }
+                    />
+                  </td>
+                  <td class="whitespace-nowrap pr-4">
+                    <div
+                      :if={device.rssi}
+                      class="flex items-center gap-2 text-xs text-base-content/70"
+                    >
+                      <.signal rssi={device.rssi} />
+                      <span class="tabular-nums">{device.rssi} dBm</span>
+                    </div>
+                    <div :if={device.uptime} class="mt-0.5 text-[11px] text-base-content/45">
+                      up {format_uptime(device.uptime)}
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <p class="text-xs text-base-content/45">
+          Changes that need a restart reboot the device automatically. Auto-update on Gen2+ is the
+          daily <code class="font-mono">Shelly.Update</code> schedule the Shelly web UI creates.
+        </p>
+      </div>
+
+      <%!-- floating batch action bar --%>
+      <div
+        :if={MapSet.size(@selected) > 0}
+        id="action-bar"
+        class="float-in surface fixed bottom-5 left-1/2 z-30 w-[calc(100%-2rem)] max-w-5xl rounded-2xl p-3"
+      >
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex items-center gap-2 pr-1">
+            <span class="badge badge-primary badge-lg rounded-full font-semibold tabular-nums">
+              {MapSet.size(@selected)}
+            </span>
+            <span class="text-sm">selected</span>
+            <button
+              id="btn-clear-selection"
+              type="button"
+              class="btn btn-xs btn-ghost btn-circle"
+              phx-click="clear_selection"
+              title="Clear selection"
+            >
+              <.icon name="hero-x-mark" class="size-4" />
+            </button>
+          </div>
+          <span class="hidden h-6 w-px bg-base-content/10 sm:block" />
+
+          <.action_group
+            label="Bluetooth"
+            icon="hero-signal"
+            on={:ble_on}
+            off={:ble_off}
+            running={@running}
+          />
+          <.action_group label="AP" icon="hero-wifi" on={:ap_on} off={:ap_off} running={@running} />
+          <.action_group
+            label="Auto-update"
+            icon="hero-arrow-path"
+            on={:auto_update_on}
+            off={:auto_update_off}
+            running={@running}
+          />
+          <.action_group
+            label="Eco"
+            icon="hero-sparkles"
+            on={:eco_on}
+            off={:eco_off}
+            running={@running}
+          />
+          <.action_group
+            label="Relays"
+            icon="hero-light-bulb"
+            on={:relay_on}
+            off={:relay_off}
+            running={@running}
+          />
+
+          <span class="hidden h-6 w-px bg-base-content/10 sm:block" />
+          <.action_button action={:update_stable} running={@running} class="btn-warning rounded-full">
+            <.icon name="hero-arrow-down-tray" class="size-3.5" /> Update stable
+          </.action_button>
+          <.action_button action={:update_beta} running={@running} class="btn-ghost rounded-full">
+            Update beta
+          </.action_button>
+          <.action_button
+            action={:reboot}
+            running={@running}
+            class="btn-error btn-outline rounded-full"
+          >
+            <.icon name="hero-power" class="size-3.5" /> Reboot
+          </.action_button>
+
+          <span :if={@running} class="ml-auto flex items-center gap-2 text-xs text-base-content/70">
+            <span class="loading loading-spinner loading-xs text-primary" />
+            Running “{Actions.label(@running)}”…
+          </span>
+        </div>
+      </div>
+    </Layouts.app>
+    """
+  end
+
+  # -- components -------------------------------------------------------------
+
+  attr :label, :string, required: true
+  attr :value, :integer, required: true
+  attr :icon, :string, required: true
+  attr :caption, :string, default: nil
+  attr :tone, :atom, default: nil
+
+  defp stat(assigns) do
+    ~H"""
+    <div class="surface flex items-center gap-4 rounded-2xl px-4 py-4 transition-transform hover:-translate-y-0.5">
+      <span class={[
+        "flex size-10 shrink-0 items-center justify-center rounded-xl",
+        @tone == :success && "bg-success/15 text-success",
+        @tone == :warning && "bg-warning/15 text-warning",
+        @tone == :info && "bg-info/15 text-info",
+        is_nil(@tone) && "bg-primary/15 text-primary"
+      ]}>
+        <.icon name={@icon} class="size-5" />
+      </span>
+      <div class="min-w-0">
+        <div class="text-[11px] font-medium uppercase tracking-wider text-base-content/50">
+          {@label}
+        </div>
+        <div class="text-2xl font-semibold leading-tight tabular-nums">{@value}</div>
+        <div :if={@caption} class="truncate text-[11px] text-base-content/45">{@caption}</div>
+      </div>
+    </div>
+    """
+  end
+
+  attr :label, :string, required: true
+  attr :icon, :string, required: true
+  attr :on, :atom, required: true
+  attr :off, :atom, required: true
+  attr :running, :atom, default: nil
+
+  defp action_group(assigns) do
+    ~H"""
+    <div class="join rounded-full border border-base-content/10 bg-base-200/60">
+      <span class="join-item inline-flex items-center gap-1 px-2.5 text-xs text-base-content/70">
+        <.icon name={@icon} class="size-3.5 opacity-70" /> {@label}
+      </span>
+      <.action_button action={@on} running={@running} class="join-item btn-ghost">on</.action_button>
+      <.action_button action={@off} running={@running} class="join-item btn-ghost rounded-r-full">
+        off
+      </.action_button>
+    </div>
+    """
+  end
+
+  attr :action, :atom, required: true
+  attr :running, :atom, default: nil
+  attr :class, :string, default: nil
+  slot :inner_block, required: true
+
+  defp action_button(assigns) do
+    ~H"""
+    <button
+      id={"action-#{@action}"}
+      type="button"
+      class={["btn btn-xs gap-1 transition-transform active:scale-95", @class]}
+      phx-click="run"
+      phx-value-action={@action}
+      data-confirm={
+        Actions.confirm?(@action) &&
+          "Run “#{Actions.label(@action)}” on the selected devices?"
+      }
+      disabled={@running != nil}
+    >
+      {render_slot(@inner_block)}
+    </button>
+    """
+  end
+
+  attr :tone, :atom, default: :ghost
+  attr :title, :string, default: nil
+  slot :inner_block, required: true
+
+  defp chip(assigns) do
+    ~H"""
+    <span
+      class={[
+        "inline-flex items-center gap-1 rounded-full border px-1.5 py-px text-[10px] font-medium leading-4",
+        @tone == :ghost && "border-base-content/10 bg-base-content/5 text-base-content/60",
+        @tone == :info && "border-info/30 bg-info/10 text-info",
+        @tone == :warning && "border-warning/40 bg-warning/15 text-warning",
+        @tone == :success && "border-success/30 bg-success/10 text-success"
+      ]}
+      title={@title}
+    >
+      {render_slot(@inner_block)}
+    </span>
+    """
+  end
+
+  attr :value, :any, default: nil
+  attr :hint, :any, default: nil
+
+  defp setting(assigns) do
+    ~H"""
+    <span
+      class={[
+        "inline-flex min-w-11 items-center justify-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-medium",
+        @value == true && "bg-success/15 text-success",
+        @value == false && "bg-base-content/5 text-base-content/45",
+        is_nil(@value) && "text-base-content/25"
+      ]}
+      title={@hint}
+    >
+      <span class={[
+        "size-1.5 rounded-full",
+        @value == true && "bg-success",
+        @value == false && "bg-base-content/30",
+        is_nil(@value) && "border border-base-content/25"
+      ]} />
+      <%= cond do %>
+        <% @value == true -> %>
+          on
+        <% @value == false -> %>
+          off
+        <% true -> %>
+          n/a
+      <% end %>
+    </span>
+    """
+  end
+
+  attr :output, :map, required: true
+
+  defp output(assigns) do
+    ~H"""
+    <span
+      class={[
+        "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px]",
+        @output.on == true && "border-success/30 bg-success/10 text-success",
+        @output.on == false && "border-base-content/10 bg-base-content/5 text-base-content/55",
+        is_nil(@output.on) && "border-info/30 bg-info/10 text-info"
+      ]}
+      title={@output.key}
+    >
+      <.icon
+        name={if @output.type == "cover", do: "hero-arrows-up-down", else: "hero-light-bulb"}
+        class="size-3"
+      />
+      <span class="max-w-28 truncate">{@output.name || @output.key}</span>
+      <span class="font-semibold">
+        <%= cond do %>
+          <% @output.type == "cover" -> %>
+            {@output.state || "?"}
+          <% @output.on == true -> %>
+            on
+          <% @output.on == false -> %>
+            off
+          <% true -> %>
+            ?
+        <% end %>
+      </span>
+    </span>
+    """
+  end
+
+  attr :rssi, :integer, required: true
+
+  defp signal(assigns) do
+    ~H"""
+    <span class="sig" data-level={signal_level(@rssi)} title={"#{@rssi} dBm"}>
+      <i /><i /><i /><i />
+    </span>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :at, DateTime, required: true
+
+  defp local_time(assigns) do
+    ~H"""
+    <time id={@id} datetime={DateTime.to_iso8601(@at)} phx-hook=".LocalTime">
+      {Calendar.strftime(@at, "%H:%M:%S")} UTC
+    </time>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".LocalTime">
+      export default {
+        mounted() { this.render() },
+        updated() { this.render() },
+        render() {
+          const date = new Date(this.el.getAttribute("datetime"))
+          if (!isNaN(date)) this.el.textContent = date.toLocaleTimeString()
+        }
+      }
+    </script>
+    """
+  end
+
+  attr :result, :any, default: nil
+
+  defp result(assigns) do
+    ~H"""
+    <div :if={@result} class="mt-1 text-[11px]">
+      <%= case @result do %>
+        <% {:ok, message} -> %>
+          <span class="inline-flex items-center gap-1 text-success">
+            <.icon name="hero-check-circle-solid" class="size-3.5" /> {message}
+          </span>
+        <% {:error, reason} -> %>
+          <span class="inline-flex items-center gap-1 text-error">
+            <.icon name="hero-exclamation-circle-solid" class="size-3.5" /> {reason}
+          </span>
+      <% end %>
+    </div>
+    """
+  end
+
+  # -- helpers ----------------------------------------------------------------
+
+  defp all_visible_selected?(visible, selected) do
+    ips = visible |> Enum.filter(& &1.supported?) |> Enum.map(& &1.ip)
+    ips != [] and Enum.all?(ips, &MapSet.member?(selected, &1))
+  end
+
+  defp dom_ip(ip), do: String.replace(ip, ".", "-")
+
+  defp format_uptime(seconds) when is_integer(seconds) do
+    days = div(seconds, 86_400)
+    hours = div(rem(seconds, 86_400), 3_600)
+    minutes = div(rem(seconds, 3_600), 60)
+
+    cond do
+      days > 0 -> "#{days}d #{hours}h"
+      hours > 0 -> "#{hours}h #{minutes}m"
+      true -> "#{minutes}m"
+    end
+  end
+
+  defp format_uptime(_), do: "—"
+
+  defp signal_level(rssi) when rssi >= -55, do: 4
+  defp signal_level(rssi) when rssi >= -65, do: 3
+  defp signal_level(rssi) when rssi >= -75, do: 2
+  defp signal_level(_), do: 1
+end

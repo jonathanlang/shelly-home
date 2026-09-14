@@ -1,0 +1,61 @@
+# Shelly Home
+
+A small local dashboard for all Shelly relays (Gen2+) on your home network.
+It scans a subnet, lists every device with name, IP, firmware and the settings
+you care about, and lets you change those settings on many devices at once.
+
+Built with Elixir, Phoenix LiveView and Tailwind. No database: the device
+inventory lives in memory and is rebuilt by scanning.
+
+## Features
+
+- **Discovery**: probes every host of the configured subnet with `GET /shelly`.
+- **Overview** per device: name, model, IP, firmware, available updates,
+  relay/light/cover state, Bluetooth, Wi-Fi access point, auto-update,
+  eco mode, Matter, signal strength and uptime.
+- **Batch actions** on selected devices: Bluetooth on/off, AP on/off,
+  auto-update on/off, eco mode on/off, relays on/off, install stable/beta
+  firmware, reboot. Config changes that report `restart_required` reboot the
+  device automatically.
+- **Live**: known devices are re-polled every 30 s; the page updates in place.
+- Gen1 devices are listed read-only.
+
+## Requirements
+
+- Elixir 1.17+ / Erlang OTP 27+ (`brew install elixir`)
+- Shelly devices without authentication on the same network
+
+## Running
+
+```bash
+mix setup
+mix phx.server
+```
+
+Then open <http://localhost:4000>.
+
+Configuration lives in `config/config.exs` under `ShellyHome.Devices`
+(subnet, refresh interval, timeouts). The subnet can also be set at runtime:
+
+```bash
+SHELLY_SUBNET=192.168.1.0/24 mix phx.server
+```
+
+## How settings map to the Shelly RPC API
+
+| Setting      | Read from                                  | Written with                                        |
+|--------------|--------------------------------------------|-----------------------------------------------------|
+| Bluetooth    | `ble.enable` (< 2.0) / `ble.rpc.enable`    | `BLE.SetConfig`                                     |
+| Access point | `wifi.ap.enable`                           | `WiFi.SetConfig`                                    |
+| Auto-update  | `Schedule.List` job calling `Shelly.Update` | `Schedule.Create` / `Schedule.Delete`               |
+| Eco mode     | `sys.device.eco_mode`                      | `Sys.SetConfig` + `Shelly.Reboot`                   |
+| Matter       | `matter.enable`, `Matter.GetStatus`        | read-only in v1                                     |
+| Relays       | `switch:N.output`, `light:N.output`        | `Switch.Set` / `Light.Set`                          |
+| Firmware     | `sys.available_updates`                    | `Shelly.Update`                                     |
+
+## Development
+
+```bash
+mix test
+mix precommit   # compile with warnings as errors, format, test
+```
