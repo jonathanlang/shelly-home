@@ -23,6 +23,10 @@ config :shelly_home, ShellyHome.Devices,
   # HTTP timeout for the discovery probe (GET /shelly)
   scan_timeout: 2_500
 
+# Where user preferences (e.g. the last scanned subnet) are kept.
+# :auto means `defaults` on macOS and a JSON file elsewhere.
+config :shelly_home, ShellyHome.Preferences, store: :auto
+
 # Configure the endpoint
 config :shelly_home, ShellyHomeWeb.Endpoint,
   url: [host: "localhost"],

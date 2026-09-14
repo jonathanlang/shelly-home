@@ -5,11 +5,16 @@ Dependency-free on purpose (no ImageMagick/rsvg on the dev Mac and Quick Look
 paints the transparent corners white). The SVG is the source of truth: keep
 the geometry below in sync with it.
 
-    python3 assets/favicon/generate_rasters.py
+    python3 assets/favicon/generate_rasters.py            # favicon.ico + apple-touch-icon.png
+    python3 assets/favicon/generate_rasters.py --icns X   # additionally write the macOS app icon X.icns
 """
 import math
 import pathlib
+import shutil
 import struct
+import subprocess
+import sys
+import tempfile
 import zlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -29,7 +34,9 @@ BOLT = [
 # transform="translate(12 12) scale(1.6667)" inside the 64-unit viewBox
 BOLT = [((12 + 1.6667 * x) / 64, (12 + 1.6667 * y) / 64) for x, y in BOLT]
 
-SUPERSAMPLE = 4
+def supersample(size):
+    """Anti-aliasing matters most on tiny icons; big ones would take ages."""
+    return 4 if size <= 64 else (2 if size <= 256 else 1)
 
 
 def in_rounded_square(u, v):
@@ -58,23 +65,24 @@ def gradient(u, v):
 
 
 def render(size):
+    ss = supersample(size)
     rows = []
     for py in range(size):
         row = bytearray()
         for px in range(size):
             covered = 0
             rgb = [0.0, 0.0, 0.0]
-            for sy in range(SUPERSAMPLE):
-                for sx in range(SUPERSAMPLE):
-                    u = (px + (sx + 0.5) / SUPERSAMPLE) / size
-                    v = (py + (sy + 0.5) / SUPERSAMPLE) / size
+            for sy in range(ss):
+                for sx in range(ss):
+                    u = (px + (sx + 0.5) / ss) / size
+                    v = (py + (sy + 0.5) / ss) / size
                     if not in_rounded_square(u, v):
                         continue
                     covered += 1
                     color = (255, 255, 255) if in_bolt(u, v) else gradient(u, v)
                     for i in range(3):
                         rgb[i] += color[i]
-            samples = SUPERSAMPLE * SUPERSAMPLE
+            samples = ss * ss
             if covered:
                 row += bytes(round(c / covered) for c in rgb)
                 row.append(round(255 * covered / samples))
@@ -105,9 +113,24 @@ def ico(images):
     return header + entries + blobs
 
 
+def icns(target):
+    """Build a macOS .icns via iconutil from a freshly rendered iconset."""
+    with tempfile.TemporaryDirectory() as tmp:
+        iconset = pathlib.Path(tmp) / "AppIcon.iconset"
+        iconset.mkdir()
+        for base in (16, 32, 128, 256, 512):
+            (iconset / f"icon_{base}x{base}.png").write_bytes(png(base, render(base)))
+            (iconset / f"icon_{base}x{base}@2x.png").write_bytes(png(base * 2, render(base * 2)))
+        subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(target)], check=True)
+    print(f"icns: {target} ({pathlib.Path(target).stat().st_size} bytes)")
+
+
 if __name__ == "__main__":
-    pngs = {size: png(size, render(size)) for size in (16, 32, 48, 180)}
-    (IMAGES / "apple-touch-icon.png").write_bytes(pngs[180])
-    (ROOT / "priv/static/favicon.ico").write_bytes(ico([(s, pngs[s]) for s in (16, 32, 48)]))
-    for size, data in pngs.items():
-        print(f"{size}px: {len(data)} bytes")
+    if "--icns" in sys.argv:
+        icns(pathlib.Path(sys.argv[sys.argv.index("--icns") + 1]))
+    else:
+        pngs = {size: png(size, render(size)) for size in (16, 32, 48, 180)}
+        (IMAGES / "apple-touch-icon.png").write_bytes(pngs[180])
+        (ROOT / "priv/static/favicon.ico").write_bytes(ico([(s, pngs[s]) for s in (16, 32, 48)]))
+        for size, data in pngs.items():
+            print(f"{size}px: {len(data)} bytes")

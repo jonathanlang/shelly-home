@@ -13,8 +13,10 @@ defmodule ShellyHome.Devices do
   use GenServer
   require Logger
 
-  alias ShellyHome.Scanner
+  alias ShellyHome.{Preferences, Scanner}
   alias ShellyHome.Shelly.{Client, Device}
+
+  @subnet_pref "subnet"
 
   @topic "devices"
   @refresh_concurrency 16
@@ -69,16 +71,33 @@ defmodule ShellyHome.Devices do
   def init(opts) do
     config = Keyword.merge(Application.get_env(:shelly_home, __MODULE__, []), opts)
 
-    subnet =
+    default_subnet =
       case Scanner.normalize(Keyword.fetch!(config, :subnet)) do
         {:ok, subnet} -> subnet
         {:error, reason} -> raise ArgumentError, "invalid subnet in config: #{reason}"
       end
 
+    # a subnet chosen in the dashboard earlier wins over the config default
+    subnet =
+      case Preferences.get(@subnet_pref, preferences_store(config)) do
+        nil ->
+          default_subnet
+
+        saved ->
+          case Scanner.normalize(saved) do
+            {:ok, subnet} ->
+              subnet
+
+            {:error, reason} ->
+              Logger.warning("ignoring saved subnet #{inspect(saved)}: #{reason}")
+              default_subnet
+          end
+      end
+
     if Keyword.get(config, :auto_scan, true), do: send(self(), :scan)
     schedule_tick(config)
 
-    {:ok, %__MODULE__{config: config, subnet: subnet, default_subnet: subnet}}
+    {:ok, %__MODULE__{config: config, subnet: subnet, default_subnet: default_subnet}}
   end
 
   @impl true
@@ -101,6 +120,7 @@ defmodule ShellyHome.Devices do
 
           {:ok, subnet} ->
             Logger.info("switching scan subnet to #{subnet}")
+            remember_subnet(subnet, state)
             {:reply, {:ok, subnet}, start_scan(%{state | subnet: subnet, devices: %{}})}
 
           {:error, reason} ->
@@ -263,6 +283,19 @@ defmodule ShellyHome.Devices do
          {:ok, schedules} <- Client.rpc(ip, "Schedule.List") do
       {:ok, Device.apply_details(device, config, status, schedules)}
     end
+  end
+
+  # keep the choice for the next start; the default needs no entry
+  defp remember_subnet(subnet, state) do
+    store = preferences_store(state.config)
+
+    if subnet == state.default_subnet,
+      do: Preferences.delete(@subnet_pref, store),
+      else: Preferences.put(@subnet_pref, subnet, store)
+  end
+
+  defp preferences_store(config) do
+    Keyword.get_lazy(config, :preferences_store, &Preferences.store/0)
   end
 
   defp schedule_tick(config) do

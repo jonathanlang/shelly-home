@@ -11,7 +11,34 @@ defmodule ShellyHome.MixProject do
       aliases: aliases(),
       deps: deps(),
       compilers: [:phoenix_live_view] ++ Mix.compilers(),
-      listeners: [Phoenix.CodeReloader]
+      listeners: [Phoenix.CodeReloader],
+      releases: releases()
+    ]
+  end
+
+  # `MIX_ENV=prod mix release` produces self-contained binaries via Burrito,
+  # see rel/macos/build.sh for the double-clickable macOS app.
+  #
+  # The bundled Erlang runtime is Burrito's universal macOS build of this OTP
+  # version (statically linked OpenSSL, runs on Apple Silicon and Intel). The
+  # build script compiles everything with the very same runtime, so keep the
+  # version here and in rel/macos/build.sh in sync.
+  @packaged_otp "29.0.5"
+  @packaged_erts_url "https://beam-machine-universal.b-cdn.net/OTP-#{@packaged_otp}/macos/universal/otp_#{@packaged_otp}_macos_universal.tar.gz"
+
+  defp releases do
+    erts = System.get_env("SHELLY_HOME_ERTS") || @packaged_erts_url
+
+    [
+      shelly_home: [
+        steps: [:assemble, &Burrito.wrap/1],
+        burrito: [
+          targets: [
+            macos_arm: [os: :darwin, cpu: :aarch64, custom_erts: erts],
+            macos_intel: [os: :darwin, cpu: :x86_64, custom_erts: erts]
+          ]
+        ]
+      ]
     ]
   end
 
@@ -66,6 +93,7 @@ defmodule ShellyHome.MixProject do
       {:gettext, "~> 1.0"},
       {:jason, "~> 1.2"},
       {:req, "~> 0.5"},
+      {:burrito, "~> 1.6"},
       {:dns_cluster, "~> 0.2.0"},
       {:bandit, "~> 1.5"}
     ]

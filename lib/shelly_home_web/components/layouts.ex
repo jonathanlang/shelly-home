@@ -46,7 +46,20 @@ defmodule ShellyHomeWeb.Layouts do
             <span class="block text-[11px] text-base-content/50">local device dashboard</span>
           </span>
         </a>
-        <.theme_toggle />
+        <div class="flex items-center gap-2">
+          <.theme_toggle />
+          <.link
+            :if={ShellyHome.Desktop.enabled?()}
+            id="btn-quit"
+            href={~p"/quit"}
+            method="post"
+            data-confirm="Quit Shelly Home? The dashboard stops until you start the app again."
+            class="btn btn-sm btn-ghost gap-1.5 rounded-full"
+            title="Stop the app"
+          >
+            <.icon name="hero-power" class="size-4" /> Quit
+          </.link>
+        </div>
       </div>
     </header>
 

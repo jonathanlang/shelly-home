@@ -13,6 +13,9 @@ config :shelly_home, ShellyHome.Devices,
   refresh_interval: :infinity,
   scanner: ShellyHome.FakeScanner
 
+# ...and never the real user preferences
+config :shelly_home, ShellyHome.Preferences, store: :none
+
 # Print only warnings and errors during test
 config :logger, level: :warning
 

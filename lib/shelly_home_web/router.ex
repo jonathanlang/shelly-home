@@ -18,10 +18,13 @@ defmodule ShellyHomeWeb.Router do
     pipe_through :browser
 
     live "/", DashboardLive
+    # Quit button of the desktop app (404 unless running as one)
+    post "/quit", DesktopController, :quit
   end
 
-  # Other scopes may use custom stacks.
-  # scope "/api", ShellyHomeWeb do
-  #   pipe_through :api
-  # end
+  scope "/api", ShellyHomeWeb do
+    pipe_through :api
+
+    get "/health", HealthController, :show
+  end
 end

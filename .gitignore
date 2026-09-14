@@ -36,5 +36,12 @@ npm-debug.log
 /assets/node_modules/
 
 
+# packaged macOS app
+/dist/
+/burrito_out/
+
+# OTP runtime used for packaging (rel/macos/build.sh)
+/.otp/
+
 # macOS Finder metadata
 .DS_Store

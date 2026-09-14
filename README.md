@@ -62,6 +62,35 @@ SHELLY_SUBNET=192.168.2.0/24 mix phx.server
 | Relays       | `switch:N.output`, `light:N.output`        | `Switch.Set` / `Light.Set`                          |
 | Firmware     | `sys.available_updates`                    | `Shelly.Update`                                     |
 
+## macOS app
+
+For people without Elixir there is a double-clickable app. It bundles the
+Erlang runtime, serves the dashboard on `http://localhost:4040` (or the next
+free port), opens it in the default browser and adds a *Quit* button to the
+header. Settings such as the scan subnet are kept in
+`~/Library/Preferences/de.jonathanlang.shelly-home.plist` (`defaults read
+de.jonathanlang.shelly-home`), logs in `~/Library/Logs/Shelly Home/`.
+
+Build it with Zig installed (`brew install zig`, the version Burrito asks for):
+
+```bash
+rel/macos/build.sh              # Apple Silicon → dist/Shelly-Home-macos_arm.zip
+rel/macos/build.sh macos_intel  # Intel Macs
+```
+
+The first run downloads the packaged OTP into `.otp/`. The result is
+ad-hoc signed only, so on the receiving Mac:
+
+1. Unzip and move *Shelly Home.app* to *Applications*.
+2. First launch: macOS refuses it. Open *System Settings → Privacy &
+   Security*, scroll down and click *Open Anyway* (on older macOS a
+   right-click → *Open* on the app does the same).
+3. Allow *Local Network* access when asked, otherwise no Shelly is found.
+
+A second double-click while the app runs just opens the dashboard again.
+The bare binary inside the bundle can be run from a terminal too:
+`SHELLY_HOME_APP=1 "Shelly Home.app/Contents/MacOS/shelly_home" --no-halt`.
+
 ## Development
 
 ```bash
