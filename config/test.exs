@@ -8,7 +8,10 @@ config :shelly_home, ShellyHomeWeb.Endpoint,
   server: false
 
 # Never touch the network in tests
-config :shelly_home, ShellyHome.Devices, auto_scan: false, refresh_interval: :infinity
+config :shelly_home, ShellyHome.Devices,
+  auto_scan: false,
+  refresh_interval: :infinity,
+  scanner: ShellyHome.FakeScanner
 
 # Print only warnings and errors during test
 config :logger, level: :warning

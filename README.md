@@ -35,10 +35,13 @@ mix phx.server
 Then open <http://localhost:4000>.
 
 Configuration lives in `config/config.exs` under `ShellyHome.Devices`
-(subnet, refresh interval, timeouts). The subnet can also be set at runtime:
+(subnet, refresh interval, timeouts). The default subnet is `192.168.1.0/24`.
+It can be changed for the running session from the dashboard (the field next
+to *Scan network*, shorthand like `192.168.2.x` works) and reverts to the
+default on restart. To change the default without editing the config:
 
 ```bash
-SHELLY_SUBNET=192.168.1.0/24 mix phx.server
+SHELLY_SUBNET=192.168.2.0/24 mix phx.server
 ```
 
 ## How settings map to the Shelly RPC API

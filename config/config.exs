@@ -12,6 +12,7 @@ config :shelly_home,
 
 # Shelly network settings. Override at runtime via SHELLY_SUBNET (see config/runtime.exs).
 config :shelly_home, ShellyHome.Devices,
+  # default subnet to scan; can be changed from the dashboard until the app restarts
   subnet: "192.168.1.0/24",
   # how often known devices are re-polled
   refresh_interval: 30_000,

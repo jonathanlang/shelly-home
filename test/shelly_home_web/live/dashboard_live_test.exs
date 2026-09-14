@@ -8,6 +8,8 @@ defmodule ShellyHomeWeb.DashboardLiveTest do
   defp snapshot(devices) do
     %{
       devices: devices,
+      subnet: "192.168.1.0/24",
+      default_subnet: "192.168.1.0/24",
       scanning?: false,
       refreshing?: false,
       last_scan: DateTime.utc_now(),
@@ -83,6 +85,33 @@ defmodule ShellyHomeWeb.DashboardLiveTest do
 
     assert has_element?(view, "#device-192-168-1-10")
     refute has_element?(view, "#device-192-168-1-11")
+  end
+
+  test "the scan subnet can be overridden for the session", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/")
+    assert has_element?(view, "#subnet[value='192.168.1.0/24']")
+    refute has_element?(view, "#btn-reset-subnet")
+
+    # invalid input shows an inline error and changes nothing
+    view |> form("#scan-form", %{subnet: "nope"}) |> render_submit()
+    assert has_element?(view, "#scan-form .text-error")
+    assert %{subnet: "192.168.1.0/24"} = ShellyHome.Devices.snapshot()
+
+    # valid input is normalized, applied and shown
+    ShellyHome.Devices.subscribe()
+    view |> form("#scan-form", %{subnet: "192.168.7.x"}) |> render_submit()
+    refute has_element?(view, "#scan-form .text-error")
+    assert has_element?(view, "#subnet[value='192.168.7.0/24']")
+    assert has_element?(view, "#btn-reset-subnet")
+    assert_receive {:devices, %{scanning?: false, subnet: "192.168.7.0/24"}}
+
+    # reset only restores the input, the next scan applies it
+    view |> element("#btn-reset-subnet") |> render_click()
+    assert has_element?(view, "#subnet[value='192.168.1.0/24']")
+    refute has_element?(view, "#btn-reset-subnet")
+
+    view |> form("#scan-form", %{subnet: "192.168.1.0/24"}) |> render_submit()
+    assert_receive {:devices, %{scanning?: false, subnet: "192.168.1.0/24"}}
   end
 
   test "running an action on a rejected gen1 device reports the failure", %{conn: conn} do

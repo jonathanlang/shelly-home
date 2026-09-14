@@ -17,6 +17,8 @@ defmodule ShellyHomeWeb.DashboardLive do
       |> assign(:selected, MapSet.new())
       |> assign(:results, %{})
       |> assign(:running, nil)
+      |> assign(:subnet_input, nil)
+      |> assign(:subnet_error, nil)
       |> apply_snapshot(Devices.snapshot())
 
     {:ok, socket}
@@ -37,9 +39,30 @@ defmodule ShellyHomeWeb.DashboardLive do
   # -- events -----------------------------------------------------------------
 
   @impl true
+  def handle_event("scan", %{"subnet" => input}, socket) do
+    case Devices.scan(subnet: input) do
+      {:ok, subnet} ->
+        {:noreply, socket |> assign(:subnet_input, subnet) |> assign(:subnet_error, nil)}
+
+      {:error, reason} ->
+        {:noreply, assign(socket, :subnet_error, reason)}
+    end
+  end
+
   def handle_event("scan", _params, socket) do
     Devices.scan()
     {:noreply, socket}
+  end
+
+  def handle_event("subnet_changed", %{"subnet" => input}, socket) do
+    {:noreply, socket |> assign(:subnet_input, input) |> assign(:subnet_error, nil)}
+  end
+
+  def handle_event("reset_subnet", _params, socket) do
+    {:noreply,
+     socket
+     |> assign(:subnet_input, socket.assigns.default_subnet)
+     |> assign(:subnet_error, nil)}
   end
 
   def handle_event("refresh", _params, socket) do
@@ -167,8 +190,17 @@ defmodule ShellyHomeWeb.DashboardLive do
   defp apply_snapshot(socket, snapshot) do
     known = MapSet.new(snapshot.devices, & &1.ip)
 
+    # follow the server-side subnet unless it is unchanged (keeps the user's typing)
+    subnet_input =
+      if snapshot.subnet == socket.assigns[:subnet],
+        do: socket.assigns.subnet_input,
+        else: snapshot.subnet
+
     socket
     |> assign(:devices, snapshot.devices)
+    |> assign(:subnet, snapshot.subnet)
+    |> assign(:default_subnet, snapshot.default_subnet)
+    |> assign(:subnet_input, subnet_input)
     |> assign(:scanning?, snapshot.scanning?)
     |> assign(:refreshing?, snapshot.refreshing?)
     |> assign(:last_scan, snapshot.last_scan)
@@ -243,7 +275,7 @@ defmodule ShellyHomeWeb.DashboardLive do
               Every Shelly on your local network, with the settings you actually care about.
             </p>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-start gap-2">
             <button
               id="btn-refresh"
               type="button"
@@ -256,17 +288,59 @@ defmodule ShellyHomeWeb.DashboardLive do
                 class={["size-4", @refreshing? && "motion-safe:animate-spin"]}
               /> Refresh
             </button>
-            <button
-              id="btn-scan"
-              type="button"
-              class="btn btn-sm btn-primary gap-1.5 rounded-full shadow-md shadow-primary/25"
-              phx-click="scan"
-              disabled={@scanning?}
+
+            <form
+              id="scan-form"
+              phx-submit="scan"
+              phx-change="subnet_changed"
+              class="flex flex-wrap items-start gap-2"
             >
-              <span :if={@scanning?} class="loading loading-spinner loading-xs" />
-              <.icon :if={!@scanning?} name="hero-magnifying-glass" class="size-4" />
-              {if @scanning?, do: "Scanning…", else: "Scan network"}
-            </button>
+              <div class="flex flex-col">
+                <label
+                  class={[
+                    "input input-sm flex w-52 items-center gap-2 rounded-full bg-base-100/70 transition-colors",
+                    @subnet_error && "input-error",
+                    !@subnet_error && @subnet_input != @default_subnet && "border-primary/50"
+                  ]}
+                  title="Subnet to scan, e.g. 192.168.2.0/24 or 192.168.2.x. Changes last until the app restarts."
+                >
+                  <.icon name="hero-globe-alt" class="size-4 shrink-0 opacity-50" />
+                  <input
+                    id="subnet"
+                    type="text"
+                    name="subnet"
+                    value={@subnet_input}
+                    placeholder={@default_subnet}
+                    class="grow font-mono text-xs"
+                    spellcheck="false"
+                    autocomplete="off"
+                    phx-debounce="200"
+                    disabled={@scanning?}
+                  />
+                  <button
+                    :if={@subnet_input != @default_subnet}
+                    id="btn-reset-subnet"
+                    type="button"
+                    class="shrink-0 opacity-50 transition-opacity hover:opacity-100"
+                    phx-click="reset_subnet"
+                    title={"Reset to default (#{@default_subnet})"}
+                  >
+                    <.icon name="hero-x-circle-solid" class="size-4" />
+                  </button>
+                </label>
+                <p :if={@subnet_error} class="mt-1 pl-3 text-[11px] text-error">{@subnet_error}</p>
+              </div>
+              <button
+                id="btn-scan"
+                type="submit"
+                class="btn btn-sm btn-primary gap-1.5 rounded-full shadow-md shadow-primary/25"
+                disabled={@scanning?}
+              >
+                <span :if={@scanning?} class="loading loading-spinner loading-xs" />
+                <.icon :if={!@scanning?} name="hero-magnifying-glass" class="size-4" />
+                {if @scanning?, do: "Scanning…", else: "Scan network"}
+              </button>
+            </form>
           </div>
         </div>
 
@@ -321,7 +395,8 @@ defmodule ShellyHomeWeb.DashboardLive do
               </label>
             </form>
             <p class="text-xs text-base-content/50">
-              {length(@visible)} shown · auto-refresh every 30 s · click a row to select
+              {length(@visible)} shown · subnet <span class="font-mono">{@subnet}</span>
+              · auto-refresh every 30 s · click a row to select
             </p>
           </div>
 
@@ -357,11 +432,14 @@ defmodule ShellyHomeWeb.DashboardLive do
                       <%= cond do %>
                         <% @scanning? -> %>
                           <span class="loading loading-ring loading-lg text-primary" />
-                          <p class="text-sm">Probing 192.168.1.1–254 for Shelly devices…</p>
+                          <p class="text-sm">
+                            Probing <span class="font-mono">{@subnet}</span> for Shelly devices…
+                          </p>
                         <% @devices == [] -> %>
                           <.icon name="hero-cpu-chip" class="size-10 opacity-30" />
                           <p class="text-sm">
-                            No devices yet. Start a scan to discover your Shellys.
+                            No devices found on <span class="font-mono">{@subnet}</span>. Adjust the
+                            subnet above or start a scan.
                           </p>
                         <% true -> %>
                           <.icon name="hero-funnel" class="size-10 opacity-30" />

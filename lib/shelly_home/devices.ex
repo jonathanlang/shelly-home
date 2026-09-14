@@ -2,7 +2,9 @@ defmodule ShellyHome.Devices do
   @moduledoc """
   Holds the in-memory inventory of Shelly devices.
 
-  * A subnet scan (`scan/0`) discovers devices via `GET /shelly`.
+  * A subnet scan (`scan/1`) discovers devices via `GET /shelly`. The subnet
+    comes from the config but can be overridden per scan; the override is kept
+    until the application restarts.
   * Known devices are re-polled every `refresh_interval` ms and on demand.
   * Every change is broadcast on the `"devices"` PubSub topic as
     `{:devices, snapshot}`.
@@ -18,6 +20,8 @@ defmodule ShellyHome.Devices do
   @refresh_concurrency 16
 
   defstruct devices: %{},
+            subnet: nil,
+            default_subnet: nil,
             scanning?: false,
             refreshing?: false,
             last_scan: nil,
@@ -37,8 +41,21 @@ defmodule ShellyHome.Devices do
   @doc "Current state: device list (sorted) plus scan/refresh metadata."
   def snapshot(server \\ __MODULE__), do: GenServer.call(server, :snapshot)
 
-  @doc "Start a full subnet scan (no-op while one is running)."
-  def scan(server \\ __MODULE__), do: GenServer.cast(server, :scan)
+  @doc """
+  Start a full subnet scan (no-op while one is running).
+
+  Pass `subnet: "192.168.2.x"` to scan a different subnet. The new subnet is
+  kept for later scans until the application restarts, and previously known
+  devices are dropped. Returns the (normalized) subnet being scanned.
+  """
+  @spec scan(GenServer.server(), keyword()) :: {:ok, String.t()} | {:error, String.t()}
+  def scan(server \\ __MODULE__, opts) when is_list(opts) do
+    GenServer.call(server, {:scan, opts}, 15_000)
+  end
+
+  @doc "Start a scan of the current subnet."
+  @spec scan() :: {:ok, String.t()} | {:error, String.t()}
+  def scan, do: scan(__MODULE__, [])
 
   @doc "Re-poll all known devices, or only the given IPs."
   def refresh(server \\ __MODULE__, ips \\ :all), do: GenServer.cast(server, {:refresh, ips})
@@ -52,10 +69,16 @@ defmodule ShellyHome.Devices do
   def init(opts) do
     config = Keyword.merge(Application.get_env(:shelly_home, __MODULE__, []), opts)
 
+    subnet =
+      case Scanner.normalize(Keyword.fetch!(config, :subnet)) do
+        {:ok, subnet} -> subnet
+        {:error, reason} -> raise ArgumentError, "invalid subnet in config: #{reason}"
+      end
+
     if Keyword.get(config, :auto_scan, true), do: send(self(), :scan)
     schedule_tick(config)
 
-    {:ok, %__MODULE__{config: config}}
+    {:ok, %__MODULE__{config: config, subnet: subnet, default_subnet: subnet}}
   end
 
   @impl true
@@ -63,9 +86,30 @@ defmodule ShellyHome.Devices do
 
   def handle_call({:get, ip}, _from, state), do: {:reply, Map.get(state.devices, ip), state}
 
-  @impl true
-  def handle_cast(:scan, state), do: {:noreply, start_scan(state)}
+  def handle_call({:scan, opts}, _from, state) do
+    case Keyword.fetch(opts, :subnet) do
+      :error ->
+        {:reply, {:ok, state.subnet}, start_scan(state)}
 
+      {:ok, _input} when state.scanning? ->
+        {:reply, {:error, "a scan is already running"}, state}
+
+      {:ok, input} ->
+        case Scanner.normalize(input) do
+          {:ok, subnet} when subnet == state.subnet ->
+            {:reply, {:ok, subnet}, start_scan(state)}
+
+          {:ok, subnet} ->
+            Logger.info("switching scan subnet to #{subnet}")
+            {:reply, {:ok, subnet}, start_scan(%{state | subnet: subnet, devices: %{}})}
+
+          {:error, reason} ->
+            {:reply, {:error, reason}, state}
+        end
+    end
+  end
+
+  @impl true
   def handle_cast({:refresh, ips}, state), do: {:noreply, start_refresh(state, ips)}
 
   @impl true
@@ -105,7 +149,10 @@ defmodule ShellyHome.Devices do
   def handle_info({ref, {:refresh_result, devices}}, %{refresh_ref: ref} = state) do
     Process.demonitor(ref, [:flush])
 
-    updated = Map.new(devices, &{&1.ip, &1})
+    updated =
+      devices
+      |> Enum.filter(&Map.has_key?(state.devices, &1.ip))
+      |> Map.new(&{&1.ip, &1})
 
     state = %{
       state
@@ -141,14 +188,15 @@ defmodule ShellyHome.Devices do
 
   defp start_scan(state) do
     config = state.config
-    subnet = Keyword.fetch!(config, :subnet)
+    subnet = state.subnet
+    scanner = Keyword.get(config, :scanner, Scanner)
     scan_timeout = Keyword.get(config, :scan_timeout, 2_500)
 
     task =
       Task.Supervisor.async_nolink(ShellyHome.TaskSupervisor, fn ->
         devices =
           subnet
-          |> Scanner.scan(timeout: scan_timeout)
+          |> scanner.scan(timeout: scan_timeout)
           |> Enum.map(fn {ip, info} -> Device.from_info(ip, info) end)
           |> load_all()
 
@@ -227,6 +275,8 @@ defmodule ShellyHome.Devices do
   defp build_snapshot(state) do
     %{
       devices: state.devices |> Map.values() |> Enum.sort_by(&Device.sort_key/1),
+      subnet: state.subnet,
+      default_subnet: state.default_subnet,
       scanning?: state.scanning?,
       refreshing?: state.refreshing?,
       last_scan: state.last_scan,
