@@ -131,6 +131,49 @@ defmodule ShellyHomeWeb.DashboardLiveTest do
     refute has_element?(view, "#action-bar")
   end
 
+  test "columns sort by clicking the header", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    devices = [
+      device("192.168.1.100", "Alpha", %{fw_version: "2.0.0", rssi: -55}),
+      device("192.168.1.9", "Bravo", %{fw_version: "2.0.1-beta2", rssi: -40}),
+      device("192.168.1.30", "Charlie", %{fw_version: "1.7.5", rssi: -70})
+    ]
+
+    send(view.pid, {:devices, snapshot(devices)})
+
+    # default: by name
+    assert row_order(view) == ~w(192.168.1.100 192.168.1.9 192.168.1.30)
+    assert has_element?(view, "th[aria-sort=ascending] #sort-name")
+
+    # numeric ip, ascending then descending
+    view |> element("#sort-ip") |> render_click()
+    assert row_order(view) == ~w(192.168.1.9 192.168.1.30 192.168.1.100)
+    assert has_element?(view, "th[aria-sort=ascending] #sort-ip")
+
+    view |> element("#sort-ip") |> render_click()
+    assert row_order(view) == ~w(192.168.1.100 192.168.1.30 192.168.1.9)
+    assert has_element?(view, "th[aria-sort=descending] #sort-ip")
+
+    # firmware by version, pre-release after the release it precedes
+    view |> element("#sort-firmware") |> render_click()
+    assert row_order(view) == ~w(192.168.1.30 192.168.1.100 192.168.1.9)
+
+    # strongest signal first
+    view |> element("#sort-signal") |> render_click()
+    view |> element("#sort-signal") |> render_click()
+    assert row_order(view) == ~w(192.168.1.9 192.168.1.100 192.168.1.30)
+  end
+
+  defp row_order(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("tr[id^=device-]")
+    |> LazyHTML.attribute("id")
+    |> Enum.map(&(&1 |> String.replace_prefix("device-", "") |> String.replace("-", ".")))
+  end
+
   test "the scan subnet can be overridden for the session", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")
     assert has_element?(view, "#subnet[value='192.168.1.0/24']")

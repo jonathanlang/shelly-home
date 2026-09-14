@@ -145,6 +145,27 @@ defmodule ShellyHome.Shelly.DeviceTest do
     assert device.name == "Kitchen ceiling"
   end
 
+  test "version_key/1 orders firmware versions numerically with pre-releases first" do
+    keys =
+      Enum.map(
+        ~w(2.0.0 2.0.0-beta1 2.0.1-beta2 1.7.99-dimmerg4-prod1 10.0.0),
+        &Device.version_key/1
+      )
+
+    assert Enum.sort(keys) ==
+             Enum.map(
+               ~w(1.7.99-dimmerg4-prod1 2.0.0-beta1 2.0.0 2.0.1-beta2 10.0.0),
+               &Device.version_key/1
+             )
+
+    assert Device.version_key(nil) < Device.version_key("0.0.1")
+  end
+
+  test "ip_key/1 sorts numerically per octet" do
+    assert Device.ip_key("192.168.1.9") < Device.ip_key("192.168.1.30")
+    assert Device.ip_key("192.168.1.30") < Device.ip_key("192.168.1.100")
+  end
+
   test "sort_key/1 puts supported devices first, then by name" do
     a = Device.from_info("1.1.1.1", %{@gen3_info | "name" => "zeta"})
     b = Device.from_info("1.1.1.2", %{@gen3_info | "name" => "Alpha"})

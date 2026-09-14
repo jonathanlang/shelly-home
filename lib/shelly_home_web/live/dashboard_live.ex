@@ -7,6 +7,7 @@ defmodule ShellyHomeWeb.DashboardLive do
 
   @refresh_after_action_ms 2_000
   @groups ~w(all online updates restart)
+  @sort_columns ~w(name ip firmware outputs ble ap auto_update eco matter signal)a
 
   @impl true
   def mount(_params, _session, socket) do
@@ -16,6 +17,7 @@ defmodule ShellyHomeWeb.DashboardLive do
       socket
       |> assign(:page_title, "Dashboard")
       |> assign(:filter, "")
+      |> assign(:sort, {:name, :asc})
       |> assign(:selected, MapSet.new())
       |> assign(:results, ActionResults.new())
       |> assign(:running, nil)
@@ -74,6 +76,23 @@ defmodule ShellyHomeWeb.DashboardLive do
 
   def handle_event("filter", %{"filter" => filter}, socket) do
     {:noreply, socket |> assign(:filter, filter) |> assign_visible()}
+  end
+
+  # clicking the active column flips the direction, any other column starts ascending
+  def handle_event("sort", %{"by" => by}, socket) do
+    case Enum.find(@sort_columns, &(Atom.to_string(&1) == by)) do
+      nil ->
+        {:noreply, socket}
+
+      col ->
+        sort =
+          case socket.assigns.sort do
+            {^col, :asc} -> {col, :desc}
+            _ -> {col, :asc}
+          end
+
+        {:noreply, socket |> assign(:sort, sort) |> assign_visible()}
+    end
   end
 
   def handle_event("toggle", %{"ip" => ip}, socket) do
@@ -250,8 +269,28 @@ defmodule ShellyHomeWeb.DashboardLive do
         end)
       end
 
-    assign(socket, :visible, visible)
+    assign(socket, :visible, sort_devices(visible, socket.assigns.sort))
   end
+
+  defp sort_devices(devices, {col, dir}) do
+    Enum.sort_by(devices, &{sort_value(&1, col), Device.sort_key(&1)}, dir)
+  end
+
+  defp sort_value(d, :name), do: Device.sort_key(d)
+  defp sort_value(d, :ip), do: Device.ip_key(d.ip)
+  defp sort_value(d, :firmware), do: Device.version_key(d.fw_version)
+  defp sort_value(d, :outputs), do: Enum.count(d.outputs, &(&1.on == true))
+  defp sort_value(d, :ble), do: flag_rank(d.ble)
+  defp sort_value(d, :ap), do: flag_rank(d.ap)
+  defp sort_value(d, :auto_update), do: flag_rank(d.auto_update && d.auto_update.enabled)
+  defp sort_value(d, :eco), do: flag_rank(d.eco_mode)
+  defp sort_value(d, :matter), do: flag_rank(d.matter && d.matter.enabled)
+  defp sort_value(d, :signal), do: d.rssi || -1000
+
+  # unknown < off < on, so an ascending sort ends with the devices that have it on
+  defp flag_rank(true), do: 2
+  defp flag_rank(false), do: 1
+  defp flag_rank(_), do: 0
 
   defp assign_stats(socket) do
     devices = socket.assigns.devices
@@ -434,7 +473,7 @@ defmodule ShellyHomeWeb.DashboardLive do
             </form>
             <p class="text-xs text-base-content/50">
               {length(@visible)} shown · subnet <span class="font-mono">{@subnet}</span>
-              · auto-refresh every 30 s · click a row to select
+              · auto-refresh every 30 s · click a row to select, a header to sort
             </p>
           </div>
 
@@ -451,16 +490,16 @@ defmodule ShellyHomeWeb.DashboardLive do
                       checked={all_visible_selected?(@visible, @selected)}
                     />
                   </th>
-                  <th>Device</th>
-                  <th>IP</th>
-                  <th>Firmware</th>
-                  <th>Outputs</th>
-                  <th class="text-center">Bluetooth</th>
-                  <th class="text-center">AP</th>
-                  <th class="text-center">Auto-update</th>
-                  <th class="text-center">Eco</th>
-                  <th class="text-center">Matter</th>
-                  <th class="pr-4">Signal</th>
+                  <.sort_th col={:name} sort={@sort}>Device</.sort_th>
+                  <.sort_th col={:ip} sort={@sort}>IP</.sort_th>
+                  <.sort_th col={:firmware} sort={@sort}>Firmware</.sort_th>
+                  <.sort_th col={:outputs} sort={@sort}>Outputs</.sort_th>
+                  <.sort_th col={:ble} sort={@sort} align={:center}>Bluetooth</.sort_th>
+                  <.sort_th col={:ap} sort={@sort} align={:center}>AP</.sort_th>
+                  <.sort_th col={:auto_update} sort={@sort} align={:center}>Auto-update</.sort_th>
+                  <.sort_th col={:eco} sort={@sort} align={:center}>Eco</.sort_th>
+                  <.sort_th col={:matter} sort={@sort} align={:center}>Matter</.sort_th>
+                  <.sort_th col={:signal} sort={@sort} class="pr-4">Signal</.sort_th>
                 </tr>
               </thead>
               <tbody>
@@ -799,6 +838,55 @@ defmodule ShellyHomeWeb.DashboardLive do
     >
       {render_slot(@inner_block)}
     </button>
+    """
+  end
+
+  attr :col, :atom, required: true
+  attr :sort, :any, required: true, doc: "the current {column, direction}"
+  attr :align, :atom, default: :left
+  attr :class, :string, default: nil
+  slot :inner_block, required: true
+
+  defp sort_th(assigns) do
+    {active_col, dir} = assigns.sort
+    assigns = assign(assigns, active: active_col == assigns.col, dir: dir)
+
+    ~H"""
+    <th
+      class={[@align == :center && "text-center", @class]}
+      aria-sort={
+        cond do
+          @active and @dir == :asc -> "ascending"
+          @active -> "descending"
+          true -> "none"
+        end
+      }
+    >
+      <button
+        id={"sort-#{@col}"}
+        type="button"
+        phx-click="sort"
+        phx-value-by={@col}
+        class={[
+          "group inline-flex items-center gap-0.5 uppercase tracking-wider transition-colors hover:text-base-content",
+          @active && "text-base-content"
+        ]}
+        title="Sort by this column"
+      >
+        {render_slot(@inner_block)}
+        <.icon
+          name={
+            if @active and @dir == :desc,
+              do: "hero-chevron-down-micro",
+              else: "hero-chevron-up-micro"
+          }
+          class={[
+            "size-3.5 transition-opacity",
+            if(@active, do: "opacity-100", else: "opacity-0 group-hover:opacity-50")
+          ]}
+        />
+      </button>
+    </th>
     """
   end
 

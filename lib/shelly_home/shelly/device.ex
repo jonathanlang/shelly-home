@@ -151,8 +151,34 @@ defmodule ShellyHome.Shelly.Device do
 
   @doc "Sort key: supported devices first, then by name (case-insensitive)."
   def sort_key(%__MODULE__{} = d) do
-    {if(d.supported?, do: 0, else: 1), String.downcase(display_name(d)), ip_tuple(d.ip)}
+    {if(d.supported?, do: 0, else: 1), String.downcase(display_name(d)), ip_key(d.ip)}
   end
+
+  @doc "Sort key for dotted IPv4 strings (numeric per octet)."
+  def ip_key(ip) when is_binary(ip) do
+    ip |> String.split(".") |> Enum.map(&String.to_integer/1)
+  rescue
+    _ -> [0]
+  end
+
+  def ip_key(_), do: [0]
+
+  @doc """
+  Sort key for firmware versions such as `"2.0.1-beta2"`. Numeric parts
+  compare numerically and a pre-release sorts before its final release.
+  """
+  def version_key(version) when is_binary(version) do
+    case Regex.run(~r/^(\d+)\.(\d+)\.(\d+)(.*)$/, version) do
+      [_, major, minor, patch, rest] ->
+        {String.to_integer(major), String.to_integer(minor), String.to_integer(patch),
+         if(rest == "", do: 1, else: 0), rest}
+
+      nil ->
+        {0, 0, 0, 0, version}
+    end
+  end
+
+  def version_key(_), do: {0, 0, 0, 0, ""}
 
   @doc "Outputs that can be switched (switch/light components)."
   def switchable_outputs(%__MODULE__{outputs: outputs}) do
@@ -222,12 +248,4 @@ defmodule ShellyHome.Shelly.Device do
   defp blank_to_nil(nil), do: nil
   defp blank_to_nil(str) when is_binary(str), do: if(String.trim(str) == "", do: nil, else: str)
   defp blank_to_nil(_), do: nil
-
-  defp ip_tuple(ip) when is_binary(ip) do
-    ip |> String.split(".") |> Enum.map(&String.to_integer/1)
-  rescue
-    _ -> [0]
-  end
-
-  defp ip_tuple(_), do: [0]
 end

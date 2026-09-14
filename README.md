@@ -21,6 +21,8 @@ inventory lives in memory and is rebuilt by scanning.
   pending) select exactly the devices they count, so "update everything that
   has an update" is a click on the card followed by *Update stable* in the
   action bar. Clicking the card again clears the selection.
+- **Sortable columns**: click a header to sort by name, IP, firmware version,
+  outputs, any of the setting flags or signal strength; click again to flip.
 - **Live**: known devices are re-polled every 30 s; the page updates in place.
 - Gen1 devices are listed read-only.
 
