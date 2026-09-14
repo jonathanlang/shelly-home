@@ -169,5 +169,14 @@ defmodule ShellyHomeWeb.DashboardLiveTest do
 
     assert render_async(view) =~ "unsupported device (Gen1)"
     assert has_element?(view, "#device-192-168-1-90 .text-error", "unsupported")
+
+    # errors survive later polls, even when the device is online...
+    later = %{gen1 | last_seen: DateTime.add(DateTime.utc_now(), 120, :second)}
+    send(view.pid, {:devices, snapshot([later])})
+    assert has_element?(view, "#device-192-168-1-90 .text-error", "unsupported")
+
+    # ...until dismissed
+    view |> element("#dismiss-192-168-1-90") |> render_click()
+    refute has_element?(view, "#device-192-168-1-90 .text-error")
   end
 end

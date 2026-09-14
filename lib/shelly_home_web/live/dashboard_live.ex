@@ -3,6 +3,7 @@ defmodule ShellyHomeWeb.DashboardLive do
 
   alias ShellyHome.Devices
   alias ShellyHome.Shelly.{Actions, Device}
+  alias ShellyHomeWeb.ActionResults
 
   @refresh_after_action_ms 2_000
   @groups ~w(all online updates restart)
@@ -16,7 +17,7 @@ defmodule ShellyHomeWeb.DashboardLive do
       |> assign(:page_title, "Dashboard")
       |> assign(:filter, "")
       |> assign(:selected, MapSet.new())
-      |> assign(:results, %{})
+      |> assign(:results, ActionResults.new())
       |> assign(:running, nil)
       |> assign(:subnet_input, nil)
       |> assign(:subnet_error, nil)
@@ -102,6 +103,10 @@ defmodule ShellyHomeWeb.DashboardLive do
     {:noreply, assign(socket, :selected, MapSet.new())}
   end
 
+  def handle_event("dismiss_result", %{"ip" => ip}, socket) do
+    {:noreply, assign(socket, :results, ActionResults.dismiss(socket.assigns.results, ip))}
+  end
+
   # A stat card selects exactly the devices it counts (Gen1 excluded, since it
   # cannot be acted on). Clicking the card again clears that selection.
   def handle_event("select_group", %{"group" => group}, socket) when group in @groups do
@@ -139,7 +144,7 @@ defmodule ShellyHomeWeb.DashboardLive do
           socket =
             socket
             |> assign(:running, action)
-            |> assign(:results, %{})
+            |> assign(:results, ActionResults.new())
             |> clear_flash()
             |> start_async(:batch, fn -> run_batch(targets, action) end)
 
@@ -151,9 +156,9 @@ defmodule ShellyHomeWeb.DashboardLive do
   # -- async batch ------------------------------------------------------------
 
   @impl true
-  def handle_async(:batch, {:ok, {action, results}}, socket) do
-    ok = Enum.count(results, fn {_ip, {status, _}} -> status == :ok end)
-    failed = map_size(results) - ok
+  def handle_async(:batch, {:ok, {action, targets, outcomes}}, socket) do
+    results = ActionResults.record(action, outcomes, targets)
+    {ok, failed} = ActionResults.summary(results)
     label = Actions.label(action)
 
     summary =
@@ -201,7 +206,7 @@ defmodule ShellyHomeWeb.DashboardLive do
         {{:exit, _}, device} -> {device.ip, {:error, "timeout"}}
       end)
 
-    {action, results}
+    {action, targets, results}
   end
 
   # -- assigns helpers --------------------------------------------------------
@@ -217,6 +222,8 @@ defmodule ShellyHomeWeb.DashboardLive do
 
     socket
     |> assign(:devices, snapshot.devices)
+    # a fresh poll clears finished results (see ActionResults)
+    |> assign(:results, ActionResults.prune(socket.assigns.results, snapshot.devices))
     |> assign(:subnet, snapshot.subnet)
     |> assign(:default_subnet, snapshot.default_subnet)
     |> assign(:subnet_input, subnet_input)
@@ -512,7 +519,7 @@ defmodule ShellyHomeWeb.DashboardLive do
                       <span>·</span>
                       <span class="font-mono">{device.id}</span>
                     </div>
-                    <.result result={@results[device.ip]} />
+                    <.result result={@results[device.ip]} ip={device.ip} />
                   </td>
                   <td>
                     <a
@@ -913,24 +920,60 @@ defmodule ShellyHomeWeb.DashboardLive do
     """
   end
 
-  attr :result, :any, default: nil
+  attr :result, :map, default: nil
+  attr :ip, :string, required: true
 
-  defp result(assigns) do
+  defp result(%{result: result} = assigns) when is_map(result) do
+    assigns =
+      assign(assigns,
+        kind:
+          cond do
+            result.status == :error -> :error
+            ActionResults.pending?(result) -> :pending
+            true -> :ok
+          end
+      )
+
     ~H"""
-    <div :if={@result} class="mt-1 text-[11px]">
-      <%= case @result do %>
-        <% {:ok, message} -> %>
-          <span class="inline-flex items-center gap-1 text-success">
-            <.icon name="hero-check-circle-solid" class="size-3.5" /> {message}
-          </span>
-        <% {:error, reason} -> %>
-          <span class="inline-flex items-center gap-1 text-error">
-            <.icon name="hero-exclamation-circle-solid" class="size-3.5" /> {reason}
-          </span>
+    <div
+      class={[
+        "mt-1 inline-flex items-center gap-1 text-[11px]",
+        @kind == :ok && "text-success",
+        @kind == :pending && "text-warning",
+        @kind == :error && "text-error"
+      ]}
+      title={
+        case @kind do
+          :ok -> "Clears itself once the device reports back"
+          :pending -> "Clears itself once the device runs the new firmware"
+          :error -> "Stays until dismissed or the next action"
+        end
+      }
+    >
+      <%= case @kind do %>
+        <% :ok -> %>
+          <.icon name="hero-check-circle-solid" class="size-3.5" />
+        <% :pending -> %>
+          <.icon name="hero-arrow-path" class="size-3.5 motion-safe:animate-spin" />
+        <% :error -> %>
+          <.icon name="hero-exclamation-circle-solid" class="size-3.5" />
       <% end %>
+      {@result.message}
+      <button
+        id={"dismiss-#{dom_ip(@ip)}"}
+        type="button"
+        class="ml-0.5 rounded-full opacity-50 transition-opacity hover:opacity-100"
+        phx-click="dismiss_result"
+        phx-value-ip={@ip}
+        title="Dismiss"
+      >
+        <.icon name="hero-x-mark" class="size-3" />
+      </button>
     </div>
     """
   end
+
+  defp result(assigns), do: ~H""
 
   # -- helpers ----------------------------------------------------------------
 
