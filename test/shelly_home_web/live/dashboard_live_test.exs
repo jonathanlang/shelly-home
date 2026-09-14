@@ -87,6 +87,50 @@ defmodule ShellyHomeWeb.DashboardLiveTest do
     refute has_element?(view, "#device-192-168-1-11")
   end
 
+  test "stat cards select the devices they count", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    # nothing to select yet: cards are plain, not buttons
+    assert has_element?(view, "div#stat-updates")
+    refute has_element?(view, "button#stat-updates")
+
+    devices = [
+      device("192.168.1.10", "Kitchen", %{updates: %{stable: "2.0.1", beta: nil}}),
+      device("192.168.1.11", "Hall", %{updates: %{stable: "2.0.1", beta: nil}, online: false}),
+      device("192.168.1.12", "Garage", %{restart_required: true}),
+      device("192.168.1.90", "Old", %{
+        supported?: false,
+        gen: 1,
+        updates: %{stable: "1.14.1", beta: nil}
+      })
+    ]
+
+    send(view.pid, {:devices, snapshot(devices)})
+
+    # a text filter must not hide selected rows
+    view |> element("form[phx-change=filter]") |> render_change(%{"filter" => "garage"})
+    refute has_element?(view, "#device-192-168-1-10")
+
+    view |> element("button#stat-updates") |> render_click()
+    assert has_element?(view, "#action-bar", "2")
+    assert has_element?(view, "tr#device-192-168-1-10.is-selected")
+    assert has_element?(view, "tr#device-192-168-1-11.is-selected")
+    refute has_element?(view, "tr#device-192-168-1-12.is-selected")
+    refute has_element?(view, "tr#device-192-168-1-90.is-selected")
+    assert has_element?(view, "#filter[value='']")
+    assert has_element?(view, "button#stat-updates", "click to clear")
+
+    # switching to another card replaces the selection
+    view |> element("button#stat-restart") |> render_click()
+    assert has_element?(view, "#action-bar", "1")
+    assert has_element?(view, "tr#device-192-168-1-12.is-selected")
+    refute has_element?(view, "tr#device-192-168-1-10.is-selected")
+
+    # clicking the active card again clears it
+    view |> element("button#stat-restart") |> render_click()
+    refute has_element?(view, "#action-bar")
+  end
+
   test "the scan subnet can be overridden for the session", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")
     assert has_element?(view, "#subnet[value='192.168.1.0/24']")

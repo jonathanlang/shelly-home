@@ -17,6 +17,10 @@ inventory lives in memory and is rebuilt by scanning.
   auto-update on/off, eco mode on/off, relays on/off, install stable/beta
   firmware, reboot. Config changes that report `restart_required` reboot the
   device automatically.
+- **One-click groups**: the stat cards (discovered, online, updates, restart
+  pending) select exactly the devices they count, so "update everything that
+  has an update" is a click on the card followed by *Update stable* in the
+  action bar. Clicking the card again clears the selection.
 - **Live**: known devices are re-polled every 30 s; the page updates in place.
 - Gen1 devices are listed read-only.
 

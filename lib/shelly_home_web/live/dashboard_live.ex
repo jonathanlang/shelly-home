@@ -5,6 +5,7 @@ defmodule ShellyHomeWeb.DashboardLive do
   alias ShellyHome.Shelly.{Actions, Device}
 
   @refresh_after_action_ms 2_000
+  @groups ~w(all online updates restart)
 
   @impl true
   def mount(_params, _session, socket) do
@@ -99,6 +100,24 @@ defmodule ShellyHomeWeb.DashboardLive do
 
   def handle_event("clear_selection", _params, socket) do
     {:noreply, assign(socket, :selected, MapSet.new())}
+  end
+
+  # A stat card selects exactly the devices it counts (Gen1 excluded, since it
+  # cannot be acted on). Clicking the card again clears that selection.
+  def handle_event("select_group", %{"group" => group}, socket) when group in @groups do
+    ips = group_ips(socket.assigns.devices, group)
+
+    selected =
+      if MapSet.size(ips) > 0 and MapSet.equal?(ips, socket.assigns.selected),
+        do: MapSet.new(),
+        else: ips
+
+    {:noreply,
+     socket
+     |> assign(:selected, selected)
+     # make sure every selected row is visible
+     |> assign(:filter, "")
+     |> assign_visible()}
   end
 
   def handle_event("run", %{"action" => name}, socket) do
@@ -344,34 +363,46 @@ defmodule ShellyHomeWeb.DashboardLive do
           </div>
         </div>
 
-        <%!-- stats --%>
+        <%!-- stats: each card selects the devices it counts --%>
         <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <.stat
+            id="stat-all"
             label="Discovered"
             value={@stats.total}
             icon="hero-cpu-chip"
             caption="devices on the subnet"
+            group="all"
+            active={group_active?(@devices, @selected, "all")}
           />
           <.stat
+            id="stat-online"
             label="Online"
             value={@stats.online}
             icon="hero-signal"
             tone={:success}
             caption={"of #{@stats.total} reachable"}
+            group="online"
+            active={group_active?(@devices, @selected, "online")}
           />
           <.stat
+            id="stat-updates"
             label="Updates"
             value={@stats.updates}
             icon="hero-arrow-down-tray"
             tone={:warning}
             caption="stable firmware available"
+            group="updates"
+            active={group_active?(@devices, @selected, "updates")}
           />
           <.stat
+            id="stat-restart"
             label="Restart pending"
             value={@stats.restart}
             icon="hero-power"
             tone={:info}
             caption="config change not yet applied"
+            group="restart"
+            active={group_active?(@devices, @selected, "restart")}
           />
         </div>
 
@@ -638,32 +669,85 @@ defmodule ShellyHomeWeb.DashboardLive do
 
   # -- components -------------------------------------------------------------
 
+  attr :id, :string, required: true
   attr :label, :string, required: true
   attr :value, :integer, required: true
   attr :icon, :string, required: true
   attr :caption, :string, default: nil
   attr :tone, :atom, default: nil
+  attr :group, :string, required: true, doc: "device group the card selects when clicked"
+  attr :active, :boolean, default: false, doc: "the current selection equals this group"
+
+  # Rendered as a button while it counts something, as a plain card otherwise.
+  defp stat(%{value: value} = assigns) when value > 0 do
+    ~H"""
+    <button
+      id={@id}
+      type="button"
+      class={[
+        "surface group flex w-full cursor-pointer items-center gap-4 rounded-2xl px-4 py-4 text-left",
+        "transition-all hover:-translate-y-0.5 hover:border-base-content/20 active:translate-y-0",
+        @active && "!border-primary/60 ring-2 ring-primary/25"
+      ]}
+      phx-click="select_group"
+      phx-value-group={@group}
+      title={if @active, do: "Clear selection", else: "Select these #{@value} device(s)"}
+    >
+      <.stat_body
+        label={@label}
+        value={@value}
+        icon={@icon}
+        caption={@caption}
+        tone={@tone}
+        active={@active}
+      />
+      <span class="ml-auto shrink-0">
+        <.icon :if={@active} name="hero-check-circle-solid" class="size-5 text-primary" />
+        <.icon
+          :if={!@active}
+          name="hero-cursor-arrow-rays"
+          class="size-5 text-base-content/40 opacity-0 transition-opacity group-hover:opacity-100"
+        />
+      </span>
+    </button>
+    """
+  end
 
   defp stat(assigns) do
     ~H"""
-    <div class="surface flex items-center gap-4 rounded-2xl px-4 py-4 transition-transform hover:-translate-y-0.5">
-      <span class={[
-        "flex size-10 shrink-0 items-center justify-center rounded-xl",
-        @tone == :success && "bg-success/15 text-success",
-        @tone == :warning && "bg-warning/15 text-warning",
-        @tone == :info && "bg-info/15 text-info",
-        is_nil(@tone) && "bg-primary/15 text-primary"
-      ]}>
-        <.icon name={@icon} class="size-5" />
-      </span>
-      <div class="min-w-0">
-        <div class="text-[11px] font-medium uppercase tracking-wider text-base-content/50">
-          {@label}
-        </div>
-        <div class="text-2xl font-semibold leading-tight tabular-nums">{@value}</div>
-        <div :if={@caption} class="truncate text-[11px] text-base-content/45">{@caption}</div>
-      </div>
+    <div id={@id} class="surface flex items-center gap-4 rounded-2xl px-4 py-4 opacity-80">
+      <.stat_body label={@label} value={@value} icon={@icon} caption={@caption} tone={@tone} />
     </div>
+    """
+  end
+
+  attr :label, :string, required: true
+  attr :value, :integer, required: true
+  attr :icon, :string, required: true
+  attr :caption, :string, default: nil
+  attr :tone, :atom, default: nil
+  attr :active, :boolean, default: false
+
+  defp stat_body(assigns) do
+    ~H"""
+    <span class={[
+      "flex size-10 shrink-0 items-center justify-center rounded-xl",
+      @tone == :success && "bg-success/15 text-success",
+      @tone == :warning && "bg-warning/15 text-warning",
+      @tone == :info && "bg-info/15 text-info",
+      is_nil(@tone) && "bg-primary/15 text-primary"
+    ]}>
+      <.icon name={@icon} class="size-5" />
+    </span>
+    <span class="block min-w-0">
+      <span class="block text-[11px] font-medium uppercase tracking-wider text-base-content/50">
+        {@label}
+      </span>
+      <span class="block text-2xl font-semibold leading-tight tabular-nums">{@value}</span>
+      <span class="block truncate text-[11px] text-base-content/45">
+        {if @active, do: "selected · click to clear", else: @caption}
+      </span>
+    </span>
     """
   end
 
@@ -849,6 +933,23 @@ defmodule ShellyHomeWeb.DashboardLive do
   end
 
   # -- helpers ----------------------------------------------------------------
+
+  defp group_ips(devices, group) do
+    devices
+    |> Enum.filter(&(&1.supported? and in_group?(&1, group)))
+    |> MapSet.new(& &1.ip)
+  end
+
+  defp in_group?(_device, "all"), do: true
+  defp in_group?(device, "online"), do: device.online
+  defp in_group?(device, "updates"), do: device.updates.stable != nil
+  defp in_group?(device, "restart"), do: device.restart_required
+
+  # is the current selection exactly this card's group?
+  defp group_active?(devices, selected, group) do
+    ips = group_ips(devices, group)
+    MapSet.size(ips) > 0 and MapSet.equal?(ips, selected)
+  end
 
   defp all_visible_selected?(visible, selected) do
     ips = visible |> Enum.filter(& &1.supported?) |> Enum.map(& &1.ip)
