@@ -49,6 +49,9 @@ config :esbuild,
   ]
 
 # Configure tailwind (the version is required)
+# 4.2.1 on purpose: the 4.3.0 macOS arm64 binary is SIGKILLed on this machine
+# (invalid code signature). Because 4.2.x does not resolve plugins via NODE_PATH,
+# assets/css/app.css imports daisyUI with relative ../../deps paths.
 config :tailwind,
   version: "4.2.1",
   shelly_home: [
