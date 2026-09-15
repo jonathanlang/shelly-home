@@ -36,7 +36,7 @@ defmodule ShellyHomeWeb.Layouts do
   def app(assigns) do
     ~H"""
     <header class="sticky top-0 z-20 border-b border-base-content/5 bg-base-200/70 backdrop-blur-md">
-      <div class="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
+      <div class="mx-auto flex max-w-[88rem] items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
         <a href="/" class="group flex items-center gap-3">
           <span class="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-primary to-secondary text-primary-content shadow-lg shadow-primary/30 transition-transform group-hover:scale-105">
             <.icon name="hero-bolt-solid" class="size-5" />
@@ -64,7 +64,7 @@ defmodule ShellyHomeWeb.Layouts do
     </header>
 
     <main class="px-4 pb-32 pt-8 sm:px-6 lg:px-8">
-      <div class="mx-auto max-w-7xl">
+      <div class="mx-auto max-w-[88rem]">
         {render_slot(@inner_block)}
       </div>
     </main>
