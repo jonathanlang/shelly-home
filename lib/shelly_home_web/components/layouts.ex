@@ -67,6 +67,14 @@ defmodule ShellyHomeWeb.Layouts do
       <div class="mx-auto max-w-[88rem]">
         {render_slot(@inner_block)}
       </div>
+
+      <footer
+        id="build-version"
+        class="mx-auto mt-10 max-w-[88rem] text-center font-mono text-[11px] text-base-content/35"
+        title={ShellyHome.Build.version()}
+      >
+        Shelly Home {ShellyHome.Build.label()}
+      </footer>
     </main>
 
     <.flash_group flash={@flash} />

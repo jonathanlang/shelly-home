@@ -12,6 +12,7 @@ defmodule ShellyHomeWeb.HealthController do
     json(conn, %{
       app: "shelly-home",
       version: to_string(Application.spec(:shelly_home, :vsn)),
+      build: ShellyHome.Build.version(),
       pid: System.pid(),
       network: Atom.to_string(network)
     })

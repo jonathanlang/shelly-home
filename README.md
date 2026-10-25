@@ -290,7 +290,7 @@ listed with model and firmware and cannot be changed.
 | `ShellyHome.Desktop`              | Desktop mode: port choice, single instance, browser, quit.                     |
 | `ShellyHomeWeb.DashboardLive`     | The page: selection, filter, sorting, running batches.                         |
 | `ShellyHomeWeb.ActionResults`     | Result badges and the rules for clearing them.                                 |
-| `ShellyHomeWeb.HealthController`  | `GET /api/health`: app, version, OS pid and network status (`ok`, `unreachable`, `unknown`). |
+| `ShellyHomeWeb.HealthController`  | `GET /api/health`: app, version, build, OS pid and network status (`ok`, `unreachable`, `unknown`). |
 | `ShellyHome.Desktop.LauncherWatch` | Stops the server when the app's launcher process disappears.                  |
 | `ShellyHomeWeb.DesktopController` | `POST /quit` for the app's Quit button.                                        |
 
@@ -339,7 +339,9 @@ rel/macos/build.sh macos_intel  # Intel Macs   → dist/Shelly-Home-macos_intel.
 Every build gets a unique release version such as `0.1.1-build.20261026002215`.
 Burrito unpacks a binary only once per release version and removes the
 payloads of lower versions, so a stamp per build makes sure the new code is
-the one that runs and old runtimes are cleaned up.
+the one that runs and old runtimes are cleaned up. The footer of the page
+shows the running build, e.g. `v0.1.1 · build 2026-10-26 00:22` (hover for
+the full version); `mix phx.server` shows `development` instead.
 
 The script builds the assets, runs `mix release` with Burrito, assembles
 `dist/Shelly Home.app` (launcher, `Info.plist`, icon rendered from the

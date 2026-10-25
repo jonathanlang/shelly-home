@@ -9,6 +9,8 @@ defmodule ShellyHomeWeb.DesktopTest do
 
     assert version =~ ~r/^\d+\.\d+\.\d+/
     assert pid == System.pid()
+    assert %{"build" => build} = conn |> get(~p"/api/health") |> json_response(200)
+    assert build == ShellyHome.Build.version()
     assert network in ~w(ok unreachable unknown)
   end
 

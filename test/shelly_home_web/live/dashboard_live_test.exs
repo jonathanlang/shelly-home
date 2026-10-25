@@ -44,6 +44,8 @@ defmodule ShellyHomeWeb.DashboardLiveTest do
   test "renders the empty state before any scan", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")
 
+    assert has_element?(view, "#build-version", "development")
+
     assert has_element?(view, "#devices")
     assert has_element?(view, "#btn-scan")
     refute has_element?(view, "#action-bar")
