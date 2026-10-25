@@ -301,15 +301,21 @@ costs one scan and nothing else.
 
 The app is the same server packaged with the Erlang runtime as a single
 binary ([Burrito](https://github.com/burrito-elixir/burrito)) inside a
-minimal `.app` bundle. Desktop mode changes a few things:
+minimal `.app` bundle. The bundle's main executable is a small native
+launcher (`rel/macos/launcher.c`) that starts that binary and stays alive
+while it runs; macOS attributes the server's network access to it. Desktop
+mode changes a few things:
 
 - It listens on `localhost` only, on port 4040 or the next free one.
 - It opens the dashboard in the default browser on start.
 - The header gets a *Quit* button (top right, next to the theme switch) that
   stops the app.
-- Activity Monitor shows two processes: *Shelly Home*, the launcher, and
-  *beam.smp*, the server. The server stops by itself within two seconds when
-  the launcher goes away, so quitting *Shelly Home* there quits both.
+- Activity Monitor shows three processes: *Shelly Home*, the launcher,
+  *shelly_home*, Burrito's wrapper, and *beam.smp*, the server. Quitting
+  *Shelly Home* stops all three within a few seconds. If the launcher is
+  force-quit, the server notices within two seconds and shuts down by
+  itself, which takes up to ten more seconds while open browser
+  connections are closed.
 - While the app runs, macOS does not start it a second time: double-clicking
   it does nothing visible. Use the open tab or `http://localhost:4040`.
 - If a start does find a server on the port (one started from a terminal, or
@@ -343,15 +349,43 @@ the one that runs and old runtimes are cleaned up. The footer of the page
 shows the running build, e.g. `v0.1.1 · build 2026-10-26 00:22` (hover for
 the full version); `mix phx.server` shows `development` instead.
 
-The script builds the assets, runs `mix release` with Burrito, assembles
-`dist/Shelly Home.app` (launcher, `Info.plist`, icon rendered from the
-favicon), signs it ad hoc and zips it. Relevant files: `rel/macos/build.sh`,
-`rel/macos/launch`, `rel/macos/Info.plist`, `rel/vm.args.eex`, `mix.exs`
-(`releases/0` with the OTP version).
+The script builds the assets, runs `mix release` with Burrito, compiles the
+launcher, assembles `dist/Shelly Home.app` (launcher, Burrito binary,
+`Info.plist`, icon rendered from the favicon), signs it and zips it.
+Relevant files: `rel/macos/build.sh`, `rel/macos/launcher.c`,
+`rel/macos/signing-setup.sh`, `rel/macos/Info.plist`, `rel/vm.args.eex`,
+`mix.exs` (`releases/0` with the OTP version).
+
+### Signing
+
+macOS remembers the *Local Network* permission per code signature, and it
+uses the main executable's Mach-O UUID along with it. An ad-hoc signature
+changes with every build, so every build would ask again. Instead, the app
+is signed with a self-signed identity that stays the same, and the launcher
+is compiled reproducibly, so its UUID stays the same too. A rebuilt app then
+keeps the permission on every Mac that already allowed it.
+
+Set the identity up once per build machine:
+
+```bash
+rel/macos/signing-setup.sh
+```
+
+It creates the certificate *Shelly Home (self-signed)* in its own keychain
+under `~/Library/Application Support/Shelly Home Build/`, together with a
+generated keychain password that `build.sh` uses. The login keychain and
+the system's trust settings stay untouched; the certificate is not marked
+as trusted and does not need to be. Back that directory up: a new identity
+means one more permission prompt on every Mac that uses the app. Without
+it, `build.sh` falls back to an ad-hoc signature.
+
+The identity is not issued by Apple, so it does not help with Gatekeeper:
+on another Mac the first start still needs *Open Anyway* once. A paid Apple
+Developer ID plus notarisation would remove that step.
 
 ### Installing on another Mac
 
-The app is signed ad hoc, not notarised, so macOS is suspicious of it once:
+The app is self-signed, not notarised, so macOS is suspicious of it once:
 
 1. Unzip and move *Shelly Home.app* to *Applications*.
 2. Double-click. macOS refuses to open it. Go to *System Settings → Privacy &
@@ -361,6 +395,8 @@ The app is signed ad hoc, not notarised, so macOS is suspicious of it once:
    local network. Allow it, otherwise no Shelly is found.
 
 After that it is a normal app. The dashboard runs in the default browser.
+Later versions signed with the same identity keep both approvals: replace
+the app in *Applications* and start it.
 
 ### What it leaves on disk
 
@@ -388,7 +424,8 @@ SHELLY_HOME_APP=1 "Shelly Home.app/Contents/MacOS/shelly_home" --no-halt
 
 `--no-halt` matters: Burrito starts the VM through Elixir's command-line
 runner, which stops the VM right after boot unless told otherwise (the
-launcher script passes it for you).
+app's launcher passes it for you). Started from a terminal, the binary gets
+the terminal's network access and needs no permission of its own.
 
 ## Running it somewhere else
 
@@ -412,7 +449,7 @@ SECRET_KEY_BASE=$(mix phx.gen.secret) PHX_SERVER=true PHX_HOST=nas.local PORT=40
 ## Development
 
 ```bash
-mix test        # 67 tests, none of them touch the network
+mix test        # 74 tests, none of them touch the network
 mix precommit   # compile with warnings as errors, format, test
 ```
 
@@ -454,16 +491,16 @@ the *Local Network* permission: *System Settings → Privacy & Security →
 Local Network*, switch *Shelly Home* on. Without it every connection fails
 instantly with "host unreachable" and a scan "finishes" in a few
 milliseconds. The app retries on its own every 30 seconds; if the banner
-stays, click *Quit* and start the app again. Every new build of the app has
-a new ad-hoc signature, so macOS asks again after an update.
+stays, click *Quit* and start the app again. Builds signed with the Shelly
+Home identity keep the permission across updates; ad-hoc builds ask again
+every time (see [Signing](#signing)).
 
 **No devices found.** Check that the subnet in the field is the one your
 devices are in (`ifconfig` shows yours). Devices with a password set are
 shown as offline; v1 does not send credentials.
 
 **The macOS app refuses to open.** See [Installing on another
-Mac](#installing-on-another-mac). After a rebuild the ad-hoc signature
-changes, and macOS may ask again.
+Mac](#installing-on-another-mac).
 
 **Double-clicking the app does nothing.** It runs already; macOS only
 activates a running app, and this one has no window. Open

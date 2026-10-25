@@ -48,17 +48,53 @@ echo "==> building release + burrito binary (${TARGET})"
 MIX_ENV=prod BURRITO_TARGET="$TARGET" mix release --overwrite
 test -x "$BIN" || { echo "expected $BIN to exist" >&2; exit 1; }
 
+echo "==> building the native launcher"
+# compile and link in two steps under fixed names: the binary, and with it
+# the Mach-O UUID macOS uses for the Local Network permission, stays the same
+# from build to build as long as launcher.c and the toolchain do not change
+LAUNCHER_DIR="_build/macos-launcher"
+mkdir -p "$LAUNCHER_DIR"
+clang -O2 -Wall -Wextra -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 \
+  -c rel/macos/launcher.c -o "$LAUNCHER_DIR/launcher.o"
+clang -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 -Wl,-S -Wl,-x \
+  "$LAUNCHER_DIR/launcher.o" -o "$LAUNCHER_DIR/ShellyHome"
+
 echo "==> assembling ${APP}"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$LAUNCHER_DIR/ShellyHome" "$APP/Contents/MacOS/ShellyHome"
 cp "$BIN" "$APP/Contents/MacOS/shelly_home"
-cp rel/macos/launch "$APP/Contents/MacOS/launch"
-chmod +x "$APP/Contents/MacOS/launch" "$APP/Contents/MacOS/shelly_home"
+chmod +x "$APP/Contents/MacOS/ShellyHome" "$APP/Contents/MacOS/shelly_home"
 sed "s/__VERSION__/$VERSION/g" rel/macos/Info.plist > "$APP/Contents/Info.plist"
 python3 assets/favicon/generate_rasters.py --icns "$APP/Contents/Resources/AppIcon.icns"
 
-echo "==> ad-hoc signing (Apple Silicon refuses unsigned binaries)"
-codesign --force --deep --sign - "$APP"
+# A stable identity keeps macOS' "Local Network" permission across builds
+# (see rel/macos/signing-setup.sh); without one, fall back to ad hoc, which
+# Apple Silicon needs at the very least.
+SIGNING_DIR="${SHELLY_HOME_SIGNING_DIR:-$HOME/Library/Application Support/Shelly Home Build}"
+KEYCHAIN="$SIGNING_DIR/signing.keychain-db"
+IDENTITY=""
+if [ -f "$KEYCHAIN" ] && [ -f "$SIGNING_DIR/keychain-password" ]; then
+  security unlock-keychain -p "$(cat "$SIGNING_DIR/keychain-password")" "$KEYCHAIN"
+  IDENTITY="$(security find-identity -p codesigning "$KEYCHAIN" | awk '/"Shelly Home/ {print $2; exit}')"
+  test -n "$IDENTITY" || { echo "no Shelly Home identity in $KEYCHAIN" >&2; exit 1; }
+  echo "==> signing with \"Shelly Home (self-signed)\" ($IDENTITY)"
+else
+  echo "==> ad-hoc signing (run rel/macos/signing-setup.sh once to keep the"
+  echo "    Local Network permission across builds)"
+fi
+sign() {
+  if [ -n "$IDENTITY" ]; then
+    codesign --force --timestamp=none --keychain "$KEYCHAIN" --sign "$IDENTITY" "$1"
+  else
+    codesign --force --sign - "$1"
+  fi
+}
+# inside out: nested executables first, then the bundle
+sign "$APP/Contents/MacOS/shelly_home"
+sign "$APP"
+codesign --verify --strict "$APP"
+codesign -d -r- "$APP" 2>&1 | sed -n 's/^designated => /    identity: /p'
 
 echo "==> zipping"
 rm -f "dist/Shelly-Home-${TARGET}.zip"

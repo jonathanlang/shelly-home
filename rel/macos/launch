@@ -1,9 +1,0 @@
-#!/bin/sh
-# Executable of "Shelly Home.app": starts the bundled server in desktop mode.
-# The server binds to localhost, opens the browser and offers a Quit button.
-set -eu
-DIR="$(cd "$(dirname "$0")" && pwd)"
-export SHELLY_HOME_APP=1
-# --no-halt: Burrito starts the VM via Elixir's CLI, which would otherwise
-# stop the VM right after boot (the same flag mix releases use).
-exec "$DIR/shelly_home" --no-halt
