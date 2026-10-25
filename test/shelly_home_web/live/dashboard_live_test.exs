@@ -13,7 +13,9 @@ defmodule ShellyHomeWeb.DashboardLiveTest do
       scanning?: false,
       refreshing?: false,
       last_scan: DateTime.utc_now(),
-      last_refresh: DateTime.utc_now()
+      last_refresh: DateTime.utc_now(),
+      network: :ok,
+      network_error: nil
     }
   end
 
@@ -111,10 +113,13 @@ defmodule ShellyHomeWeb.DashboardLiveTest do
     view |> element("form[phx-change=filter]") |> render_change(%{"filter" => "garage"})
     refute has_element?(view, "#device-192-168-1-10")
 
+    # the offline Hall's update info is stale: not counted, not selected
+    assert has_element?(view, "button#stat-updates", "1")
+
     view |> element("button#stat-updates") |> render_click()
-    assert has_element?(view, "#action-bar", "2")
+    assert has_element?(view, "#action-bar", "1")
     assert has_element?(view, "tr#device-192-168-1-10.is-selected")
-    assert has_element?(view, "tr#device-192-168-1-11.is-selected")
+    refute has_element?(view, "tr#device-192-168-1-11.is-selected")
     refute has_element?(view, "tr#device-192-168-1-12.is-selected")
     refute has_element?(view, "tr#device-192-168-1-90.is-selected")
     assert has_element?(view, "#filter[value='']")
@@ -129,6 +134,49 @@ defmodule ShellyHomeWeb.DashboardLiveTest do
     # clicking the active card again clears it
     view |> element("button#stat-restart") |> render_click()
     refute has_element?(view, "#action-bar")
+  end
+
+  test "a banner explains when no device can be reached", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    offline = [
+      device("192.168.1.10", "Kitchen", %{online: false, error: "host unreachable"}),
+      device("192.168.1.11", "Hall", %{
+        online: false,
+        error: "host unreachable",
+        updates: %{stable: "2.1.0", beta: nil}
+      })
+    ]
+
+    send(
+      view.pid,
+      {:devices, %{snapshot(offline) | network: :unreachable, network_error: "host unreachable"}}
+    )
+
+    assert has_element?(view, "#network-banner", "can't reach any device")
+    assert has_element?(view, "#network-banner", "Local Network")
+    assert has_element?(view, "#network-banner", "last successful poll")
+    # stale update info is not offered as an action
+    assert has_element?(view, "div#stat-updates")
+    refute has_element?(view, "button#stat-updates")
+
+    # other errors get the generic hint
+    send(
+      view.pid,
+      {:devices, %{snapshot(offline) | network: :unreachable, network_error: "timeout"}}
+    )
+
+    assert has_element?(view, "#network-banner", "same network")
+    refute has_element?(view, "#network-banner", "Local Network")
+
+    # blocked before anything was found: nothing stale to warn about
+    send(view.pid, {:devices, %{snapshot([]) | network: :unreachable, network_error: nil}})
+    assert has_element?(view, "#network-banner", "Local Network")
+    refute has_element?(view, "#network-banner", "last successful poll")
+
+    # gone as soon as a device answers again
+    send(view.pid, {:devices, snapshot([device("192.168.1.10", "Kitchen")])})
+    refute has_element?(view, "#network-banner")
   end
 
   test "columns sort by clicking the header", %{conn: conn} do
@@ -201,6 +249,8 @@ defmodule ShellyHomeWeb.DashboardLiveTest do
     assert_receive {:devices, %{scanning?: false, subnet: "192.168.1.0/24"}}
   end
 
+  # the failed batch is logged on purpose
+  @tag capture_log: true
   test "running an action on a rejected gen1 device reports the failure", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")
     gen1 = device("192.168.1.90", "Old", %{supported?: false, gen: 1})

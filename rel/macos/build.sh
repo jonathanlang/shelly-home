@@ -14,7 +14,10 @@ set -eu
 cd "$(dirname "$0")/../.."
 
 TARGET="${1:-macos_arm}"
-VERSION="$(grep -m1 'version:' mix.exs | sed -E 's/.*"([^"]+)".*/\1/')"
+VERSION="$(grep -m1 '@version "' mix.exs | sed -E 's/.*"([^"]+)".*/\1/')"
+# unique per build, so Burrito unpacks the new payload instead of reusing the
+# one of an earlier build with the same version (see release_version/0 in mix.exs)
+export SHELLY_HOME_BUILD="$(date +%Y%m%d%H%M%S)"
 OTP_VERSION="$(grep -m1 '@packaged_otp' mix.exs | sed -E 's/.*"([^"]+)".*/\1/')"
 OTP_TARBALL="$PWD/.otp/otp_${OTP_VERSION}_macos_universal.tar.gz"
 OTP_DIR="$PWD/.otp/$OTP_VERSION"

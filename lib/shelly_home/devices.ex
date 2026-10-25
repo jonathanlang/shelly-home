@@ -8,6 +8,11 @@ defmodule ShellyHome.Devices do
   * Known devices are re-polled every `refresh_interval` ms and on demand.
   * Every change is broadcast on the `"devices"` PubSub topic as
     `{:devices, snapshot}`.
+  * The snapshot carries a `network` status: `:ok` while at least one device
+    answers, `:unreachable` when none does (with the most common error in
+    `network_error`), `:unknown` before anything is known. Devices going
+    offline or coming back, firmware changes and network status changes are
+    logged.
   """
 
   use GenServer
@@ -21,6 +26,16 @@ defmodule ShellyHome.Devices do
   @topic "devices"
   @refresh_concurrency 16
 
+  # A scan of at least this many hosts that finds nothing faster than
+  # `unreachable_scan_ms` cannot have waited for a single timeout: every
+  # connection failed on the spot. On macOS that is what a missing "Local
+  # Network" permission looks like.
+  @min_hosts_for_fast_scan_check 14
+  @fast_scan_error "every connection failed immediately"
+
+  # above this many devices changing at once, log one summary line instead
+  @max_individual_change_logs 5
+
   defstruct devices: %{},
             subnet: nil,
             default_subnet: nil,
@@ -30,6 +45,10 @@ defmodule ShellyHome.Devices do
             last_refresh: nil,
             scan_ref: nil,
             refresh_ref: nil,
+            scan_started: nil,
+            scan_quiet: false,
+            network: :unknown,
+            network_error: nil,
             config: []
 
   # -- public API -------------------------------------------------------------
@@ -137,7 +156,17 @@ defmodule ShellyHome.Devices do
 
   def handle_info(:tick, state) do
     schedule_tick(state.config)
-    {:noreply, start_refresh(state, :all)}
+
+    state =
+      if state.network == :unreachable and map_size(state.devices) == 0 do
+        # nothing to poll yet and the network was blocked: keep trying to
+        # discover, so granting macOS' local network permission is enough
+        start_scan(state, quiet: true)
+      else
+        start_refresh(state, :all)
+      end
+
+    {:noreply, state}
   end
 
   # scan finished
@@ -145,6 +174,7 @@ defmodule ShellyHome.Devices do
     Process.demonitor(ref, [:flush])
 
     found = Map.new(devices, &{&1.ip, &1})
+    duration = System.monotonic_time(:millisecond) - (state.scan_started || 0)
 
     # keep devices that vanished, but flag them offline
     stale =
@@ -152,16 +182,35 @@ defmodule ShellyHome.Devices do
       |> Map.drop(Map.keys(found))
       |> Map.new(fn {ip, d} -> {ip, Device.mark_offline(d, "not found in last scan")} end)
 
-    state = %{
-      state
-      | devices: Map.merge(stale, found),
-        scanning?: false,
-        scan_ref: nil,
-        last_scan: DateTime.utc_now(),
-        last_refresh: DateTime.utc_now()
-    }
+    merged = Map.merge(stale, found)
+    log_changes(state.devices, Map.values(merged))
 
-    Logger.info("scan finished: #{map_size(found)} device(s)")
+    Logger.log(
+      if(state.scan_quiet and found == %{}, do: :debug, else: :info),
+      "scan finished: #{map_size(found)} device(s) in #{duration} ms"
+    )
+
+    network =
+      classify_scan(
+        map_size(found),
+        duration,
+        length(Scanner.hosts(state.subnet)),
+        Keyword.get(state.config, :unreachable_scan_ms, 1_500),
+        Map.values(merged)
+      )
+
+    state =
+      %{
+        state
+        | devices: merged,
+          scanning?: false,
+          scan_ref: nil,
+          scan_started: nil,
+          last_scan: DateTime.utc_now(),
+          last_refresh: DateTime.utc_now()
+      }
+      |> put_network(network)
+
     {:noreply, broadcast(state)}
   end
 
@@ -174,13 +223,18 @@ defmodule ShellyHome.Devices do
       |> Enum.filter(&Map.has_key?(state.devices, &1.ip))
       |> Map.new(&{&1.ip, &1})
 
-    state = %{
-      state
-      | devices: Map.merge(state.devices, updated),
-        refreshing?: false,
-        refresh_ref: nil,
-        last_refresh: DateTime.utc_now()
-    }
+    log_changes(state.devices, Map.values(updated))
+    merged = Map.merge(state.devices, updated)
+
+    state =
+      %{
+        state
+        | devices: merged,
+          refreshing?: false,
+          refresh_ref: nil,
+          last_refresh: DateTime.utc_now()
+      }
+      |> put_network(classify_poll(Map.values(merged)))
 
     {:noreply, broadcast(state)}
   end
@@ -204,9 +258,11 @@ defmodule ShellyHome.Devices do
 
   # -- internals --------------------------------------------------------------
 
-  defp start_scan(%{scanning?: true} = state), do: state
+  defp start_scan(state, opts \\ [])
+  defp start_scan(%{scanning?: true} = state, _opts), do: state
 
-  defp start_scan(state) do
+  defp start_scan(state, opts) do
+    quiet = Keyword.get(opts, :quiet, false)
     config = state.config
     subnet = state.subnet
     scanner = Keyword.get(config, :scanner, Scanner)
@@ -223,8 +279,15 @@ defmodule ShellyHome.Devices do
         {:scan_result, devices}
       end)
 
-    Logger.info("scanning #{subnet} for Shelly devices")
-    broadcast(%{state | scanning?: true, scan_ref: task.ref})
+    Logger.log(if(quiet, do: :debug, else: :info), "scanning #{subnet} for Shelly devices")
+
+    broadcast(%{
+      state
+      | scanning?: true,
+        scan_ref: task.ref,
+        scan_quiet: quiet,
+        scan_started: System.monotonic_time(:millisecond)
+    })
   end
 
   defp start_refresh(%{devices: devices} = state, _ips) when map_size(devices) == 0, do: state
@@ -285,6 +348,104 @@ defmodule ShellyHome.Devices do
     end
   end
 
+  # -- network status ---------------------------------------------------------
+
+  @doc false
+  # After a scan: a big subnet that "finished" without waiting for a single
+  # timeout means connections are refused on the spot; otherwise judge by the
+  # devices like after a poll.
+  def classify_scan(found, duration_ms, hosts, threshold_ms, devices) do
+    if found == 0 and hosts >= @min_hosts_for_fast_scan_check and duration_ms < threshold_ms,
+      do: {:unreachable, @fast_scan_error},
+      else: classify_poll(devices)
+  end
+
+  @doc false
+  # After a poll: fine as long as a single device answers.
+  def classify_poll([]), do: {:unknown, nil}
+
+  def classify_poll(devices) do
+    if Enum.any?(devices, & &1.online) do
+      {:ok, nil}
+    else
+      {:unreachable, most_common_error(devices)}
+    end
+  end
+
+  @doc false
+  def fast_scan_error, do: @fast_scan_error
+
+  defp most_common_error(devices) do
+    devices
+    |> Enum.map(& &1.error)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.frequencies()
+    |> Enum.max_by(fn {_error, count} -> count end, fn -> {nil, 0} end)
+    |> elem(0)
+  end
+
+  defp put_network(state, {status, error}) do
+    cond do
+      status == state.network and error == state.network_error ->
+        :ok
+
+      status == :unreachable ->
+        Logger.warning("no Shelly device reachable on #{state.subnet}: #{error}")
+
+      status == :ok and state.network == :unreachable ->
+        Logger.info("Shelly devices on #{state.subnet} are reachable again")
+
+      true ->
+        :ok
+    end
+
+    %{state | network: status, network_error: error}
+  end
+
+  # Log devices going offline or coming back and firmware changes. A whole
+  # house going dark at once is one line, not 35.
+  defp log_changes(old_devices, new_devices) do
+    pairs =
+      for new <- new_devices, old = Map.get(old_devices, new.ip), not is_nil(old), do: {old, new}
+
+    went_offline = for {old, new} <- pairs, old.online and not new.online, do: new
+    came_back = for {old, new} <- pairs, not old.online and new.online, do: new
+
+    log_group(went_offline, :warning, "went offline", fn d -> d.error end)
+    log_group(came_back, :info, "is back online", fn _ -> nil end)
+
+    for {old, new} <- pairs,
+        new.online,
+        is_binary(old.fw_version),
+        new.fw_version != old.fw_version do
+      Logger.info("#{label(new)} now runs firmware #{new.fw_version} (was #{old.fw_version})")
+    end
+
+    :ok
+  end
+
+  defp log_group([], _level, _what, _detail), do: :ok
+
+  defp log_group(devices, level, what, detail)
+       when length(devices) <= @max_individual_change_logs do
+    for d <- devices do
+      suffix = if reason = detail.(d), do: ": #{reason}", else: ""
+      Logger.log(level, "#{label(d)} #{what}#{suffix}")
+    end
+  end
+
+  defp log_group(devices, level, what, detail) do
+    reason = devices |> Enum.map(detail) |> Enum.reject(&is_nil/1) |> Enum.frequencies()
+    suffix = if reason == %{}, do: "", else: " (#{inspect(reason)})"
+
+    Logger.log(
+      level,
+      "#{length(devices)} devices #{String.replace(what, "is ", "are ")}#{suffix}"
+    )
+  end
+
+  defp label(device), do: "#{Device.display_name(device)} (#{device.ip})"
+
   # keep the choice for the next start; the default needs no entry
   defp remember_subnet(subnet, state) do
     store = preferences_store(state.config)
@@ -313,7 +474,9 @@ defmodule ShellyHome.Devices do
       scanning?: state.scanning?,
       refreshing?: state.refreshing?,
       last_scan: state.last_scan,
-      last_refresh: state.last_refresh
+      last_refresh: state.last_refresh,
+      network: state.network,
+      network_error: state.network_error
     }
   end
 

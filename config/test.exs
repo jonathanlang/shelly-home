@@ -11,7 +11,9 @@ config :shelly_home, ShellyHomeWeb.Endpoint,
 config :shelly_home, ShellyHome.Devices,
   auto_scan: false,
   refresh_interval: :infinity,
-  scanner: ShellyHome.FakeScanner
+  scanner: ShellyHome.FakeScanner,
+  # the fake scanner answers instantly; don't read that as a blocked network
+  unreachable_scan_ms: 0
 
 # ...and never the real user preferences
 config :shelly_home, ShellyHome.Preferences, store: :none

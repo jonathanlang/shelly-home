@@ -27,10 +27,12 @@ defmodule ShellyHome.Application do
     Supervisor.start_link(children, opts)
   end
 
-  # once the endpoint listens: print the URL and open the browser
+  # stop together with the app's launcher; once the endpoint listens, print
+  # the URL and open the browser
   defp desktop_children do
     if ShellyHome.Desktop.enabled?() do
       [
+        ShellyHome.Desktop.LauncherWatch,
         Supervisor.child_spec({Task, &ShellyHome.Desktop.announce/0},
           id: :desktop_announce,
           restart: :temporary

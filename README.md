@@ -110,6 +110,13 @@ every 30 seconds on its own.
 Devices that stop answering stay in the list, greyed out, with their last
 known data. A rescan that no longer finds a device marks it offline too.
 
+When no device answers at all, a red banner above the cards says so, with
+the last error and what to check. "host unreachable" or a scan that fails
+within milliseconds almost always means macOS does not let the app use the
+local network (see [Troubleshooting](#troubleshooting)). While nothing is
+known yet, the app rescans every 30 seconds, so allowing the permission is
+enough; the banner disappears as soon as a device answers.
+
 ### Selecting devices
 
 - Click a row or its checkbox to select it; the checkbox in the header
@@ -118,6 +125,8 @@ known data. A rescan that no longer finds a device marks it offline too.
   (all), *Online*, *Updates* (a stable update is available) or *Restart
   pending*. The active card gets a ring; clicking it again clears the
   selection. A text filter is cleared so all selected rows are visible.
+  *Updates* and *Restart pending* only count devices that are online right
+  now: what an offline device reported last may be out of date.
 - Gen1 devices cannot be selected: their API is different and v1 only reads
   them.
 
@@ -177,6 +186,7 @@ app, device id and firmware.
 | `auto_scan`        | `true`             | Scan when the app starts.                                               |
 | `rpc_timeout`      | `4_000`            | HTTP timeout per request to a device.                                   |
 | `scan_timeout`     | `2_500`            | HTTP timeout for the discovery probe.                                   |
+| `unreachable_scan_ms` | `1_500`         | A scan of 14+ hosts that finds nothing faster than this counts as "network blocked". |
 
 `ShellyHome.Preferences` has one key, `store`: `:auto` (default), `:none`,
 `{:defaults, domain}` or `{:file, path}`; see [Preferences](#preferences).
@@ -280,7 +290,8 @@ listed with model and firmware and cannot be changed.
 | `ShellyHome.Desktop`              | Desktop mode: port choice, single instance, browser, quit.                     |
 | `ShellyHomeWeb.DashboardLive`     | The page: selection, filter, sorting, running batches.                         |
 | `ShellyHomeWeb.ActionResults`     | Result badges and the rules for clearing them.                                 |
-| `ShellyHomeWeb.HealthController`  | `GET /api/health`, used to recognise a running instance.                       |
+| `ShellyHomeWeb.HealthController`  | `GET /api/health`: app, version, OS pid and network status (`ok`, `unreachable`, `unknown`). |
+| `ShellyHome.Desktop.LauncherWatch` | Stops the server when the app's launcher process disappears.                  |
 | `ShellyHomeWeb.DesktopController` | `POST /quit` for the app's Quit button.                                        |
 
 There is no database. The inventory is rebuilt by scanning, so a restart
@@ -294,13 +305,22 @@ minimal `.app` bundle. Desktop mode changes a few things:
 
 - It listens on `localhost` only, on port 4040 or the next free one.
 - It opens the dashboard in the default browser on start.
-- A second launch does not start a second server: it detects the running one
-  through `/api/health`, opens the browser and exits.
-- The header gets a *Quit* button that stops the server.
+- The header gets a *Quit* button (top right, next to the theme switch) that
+  stops the app.
+- Activity Monitor shows two processes: *Shelly Home*, the launcher, and
+  *beam.smp*, the server. The server stops by itself within two seconds when
+  the launcher goes away, so quitting *Shelly Home* there quits both.
+- While the app runs, macOS does not start it a second time: double-clicking
+  it does nothing visible. Use the open tab or `http://localhost:4040`.
+- If a start does find a server on the port (one started from a terminal, or
+  left behind by version 0.1.0), it asks it through `/api/health`. A server
+  that reaches devices is reused: the browser opens and the new start exits.
+  A server that reaches none is stopped and replaced.
 - A fresh secret key is generated per start; nothing is shared over the
   network anyway.
 - Logs go to `~/Library/Logs/Shelly Home/shelly-home.log` (three files of
-  2 MB, rotated).
+  2 MB, rotated): scans, devices going offline or coming back, firmware
+  changes, network status changes and every batch action with each failure.
 
 ### Building
 
@@ -315,6 +335,11 @@ on another Mac, which is why the local install is not used.)
 rel/macos/build.sh              # Apple Silicon → dist/Shelly-Home-macos_arm.zip
 rel/macos/build.sh macos_intel  # Intel Macs   → dist/Shelly-Home-macos_intel.zip
 ```
+
+Every build gets a unique release version such as `0.1.1-build.20261026002215`.
+Burrito unpacks a binary only once per release version and removes the
+payloads of lower versions, so a stamp per build makes sure the new code is
+the one that runs and old runtimes are cleaned up.
 
 The script builds the assets, runs `mix release` with Burrito, assembles
 `dist/Shelly Home.app` (launcher, `Info.plist`, icon rendered from the
@@ -385,7 +410,7 @@ SECRET_KEY_BASE=$(mix phx.gen.secret) PHX_SERVER=true PHX_HOST=nas.local PORT=40
 ## Development
 
 ```bash
-mix test        # 57 tests, none of them touch the network
+mix test        # 67 tests, none of them touch the network
 mix precommit   # compile with warnings as errors, format, test
 ```
 
@@ -422,20 +447,30 @@ Useful things to know:
 
 ## Troubleshooting
 
-**No devices found.** Check that the subnet in the field is the one your
-devices are in (`ifconfig` shows yours). On macOS 15 or newer the app needs
+**Red banner: "can't reach any device".** On macOS 15 or newer the app needs
 the *Local Network* permission: *System Settings → Privacy & Security →
-Local Network*. Without it every connection fails instantly and a scan
-"finishes" in a few milliseconds. Devices with a password set are shown as
-offline; v1 does not send credentials.
+Local Network*, switch *Shelly Home* on. Without it every connection fails
+instantly with "host unreachable" and a scan "finishes" in a few
+milliseconds. The app retries on its own every 30 seconds; if the banner
+stays, click *Quit* and start the app again. Every new build of the app has
+a new ad-hoc signature, so macOS asks again after an update.
+
+**No devices found.** Check that the subnet in the field is the one your
+devices are in (`ifconfig` shows yours). Devices with a password set are
+shown as offline; v1 does not send credentials.
 
 **The macOS app refuses to open.** See [Installing on another
 Mac](#installing-on-another-mac). After a rebuild the ad-hoc signature
 changes, and macOS may ask again.
 
-**Double-clicking the app does nothing.** It probably runs already; the
-browser tab is the app. Look for `http://localhost:4040` or check the log in
-`~/Library/Logs/Shelly Home/`.
+**Double-clicking the app does nothing.** It runs already; macOS only
+activates a running app, and this one has no window. Open
+`http://localhost:4040`, or check the log in `~/Library/Logs/Shelly Home/`.
+
+**Quitting in Activity Monitor.** Quit *Shelly Home*; the server *beam.smp*
+follows within two seconds. Version 0.1.0 did not do that: its server kept
+running on its own, lost network access and was reused by every new start.
+If you still have one of those, quit *beam.smp* in Activity Monitor.
 
 **Port 4040 is taken.** The app picks another free port and prints it to the
 log; the browser opens the right one.

@@ -1,5 +1,6 @@
 defmodule ShellyHomeWeb.DashboardLive do
   use ShellyHomeWeb, :live_view
+  require Logger
 
   alias ShellyHome.Devices
   alias ShellyHome.Shelly.{Actions, Device}
@@ -186,6 +187,8 @@ defmodule ShellyHomeWeb.DashboardLive do
         n -> "#{label}: #{ok} done, #{n} failed"
       end
 
+    log_batch(summary, targets, outcomes)
+
     Process.send_after(
       self(),
       {:refresh_after_action, Map.keys(results)},
@@ -208,6 +211,18 @@ defmodule ShellyHomeWeb.DashboardLive do
       |> put_flash(:error, "Batch action crashed: #{inspect(reason)}")
 
     {:noreply, socket}
+  end
+
+  # the log file is the only trace once the page is closed
+  defp log_batch(summary, targets, outcomes) do
+    names = Map.new(targets, &{&1.ip, Device.display_name(&1)})
+    Logger.info("batch #{summary}")
+
+    for {ip, {:error, reason}} <- outcomes do
+      Logger.warning("  #{names[ip] || ip} (#{ip}) failed: #{reason}")
+    end
+
+    :ok
   end
 
   defp run_batch(targets, action) do
@@ -250,6 +265,8 @@ defmodule ShellyHomeWeb.DashboardLive do
     |> assign(:refreshing?, snapshot.refreshing?)
     |> assign(:last_scan, snapshot.last_scan)
     |> assign(:last_refresh, snapshot.last_refresh)
+    |> assign(:network, Map.get(snapshot, :network, :unknown))
+    |> assign(:network_error, Map.get(snapshot, :network_error))
     |> assign(:selected, MapSet.intersection(socket.assigns.selected, known))
     |> assign_visible()
     |> assign_stats()
@@ -298,8 +315,10 @@ defmodule ShellyHomeWeb.DashboardLive do
     assign(socket, :stats, %{
       total: length(devices),
       online: Enum.count(devices, & &1.online),
-      updates: Enum.count(devices, &(&1.updates.stable != nil)),
-      restart: Enum.count(devices, & &1.restart_required)
+      # a card counts exactly what clicking it selects: reachable Gen2+ devices
+      # (what an offline device reported last is stale)
+      updates: MapSet.size(group_ips(devices, "updates")),
+      restart: MapSet.size(group_ips(devices, "restart"))
     })
   end
 
@@ -408,6 +427,13 @@ defmodule ShellyHomeWeb.DashboardLive do
             </form>
           </div>
         </div>
+
+        <.network_banner
+          :if={@network == :unreachable}
+          subnet={@subnet}
+          error={@network_error}
+          stale?={@devices != []}
+        />
 
         <%!-- stats: each card selects the devices it counts --%>
         <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -714,6 +740,61 @@ defmodule ShellyHomeWeb.DashboardLive do
   end
 
   # -- components -------------------------------------------------------------
+
+  attr :subnet, :string, required: true
+  attr :error, :string, default: nil
+  attr :stale?, :boolean, default: false, doc: "devices from earlier polls are listed"
+
+  defp network_banner(assigns) do
+    assigns =
+      assign(assigns,
+        local_network?: local_network_error?(assigns.error),
+        desktop?: ShellyHome.Desktop.enabled?()
+      )
+
+    ~H"""
+    <div
+      id="network-banner"
+      role="alert"
+      class="flex gap-3 rounded-2xl border border-error/40 bg-error/10 px-4 py-3 text-sm"
+    >
+      <.icon name="hero-exclamation-triangle-solid" class="mt-0.5 size-5 shrink-0 text-error" />
+      <div class="space-y-1">
+        <p class="font-semibold">
+          Shelly Home can't reach any device on <span class="font-mono">{@subnet}</span>
+        </p>
+        <p :if={@error || @stale?} class="text-base-content/70">
+          <span :if={@error}>Last error: {@error}.</span>
+          <span :if={@stale?}>
+            Everything below is from the last successful poll and may be out of date.
+          </span>
+        </p>
+        <p :if={@local_network?} class="text-base-content/70">
+          On macOS this usually means Shelly Home may not use the local network. Open
+          <span class="font-medium">System Settings › Privacy &amp; Security › Local Network</span>
+          and switch Shelly Home on. It tries again every 30 seconds. If nothing changes, {if @desktop?,
+            do: "click Quit and start the app again.",
+            else: "restart the server."}
+        </p>
+        <p :if={!@local_network?} class="text-base-content/70">
+          Check that this computer is on the same network as your Shelly devices, then press
+          Refresh.
+        </p>
+      </div>
+    </div>
+    """
+  end
+
+  # errors that mean "the operating system refused", not "the device is off"
+  defp local_network_error?(error) do
+    error in [
+      nil,
+      "host unreachable",
+      "network unreachable",
+      "permission denied",
+      ShellyHome.Devices.fast_scan_error()
+    ]
+  end
 
   attr :id, :string, required: true
   attr :label, :string, required: true
@@ -1073,8 +1154,8 @@ defmodule ShellyHomeWeb.DashboardLive do
 
   defp in_group?(_device, "all"), do: true
   defp in_group?(device, "online"), do: device.online
-  defp in_group?(device, "updates"), do: device.updates.stable != nil
-  defp in_group?(device, "restart"), do: device.restart_required
+  defp in_group?(device, "updates"), do: device.online and device.updates.stable != nil
+  defp in_group?(device, "restart"), do: device.online and device.restart_required
 
   # is the current selection exactly this card's group?
   defp group_active?(devices, selected, group) do

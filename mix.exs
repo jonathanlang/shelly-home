@@ -1,10 +1,12 @@
 defmodule ShellyHome.MixProject do
   use Mix.Project
 
+  @version "0.1.1"
+
   def project do
     [
       app: :shelly_home,
-      version: "0.1.0",
+      version: @version,
       elixir: "~> 1.17",
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
@@ -26,11 +28,25 @@ defmodule ShellyHome.MixProject do
   @packaged_otp "29.0.5"
   @packaged_erts_url "https://beam-machine-universal.b-cdn.net/OTP-#{@packaged_otp}/macos/universal/otp_#{@packaged_otp}_macos_universal.tar.gz"
 
+  # Burrito unpacks a binary only if no payload for its release version exists
+  # yet, so a rebuild with the same version would run the old code. The build
+  # script therefore stamps every build: 0.1.1-build.20261026001700. It has to
+  # be a pre-release tag, not "+metadata": Burrito removes the payloads of
+  # lower versions, and SemVer ignores build metadata when ordering.
+  defp release_version do
+    case System.get_env("SHELLY_HOME_BUILD") do
+      nil -> @version
+      "" -> @version
+      stamp -> "#{@version}-build.#{stamp}"
+    end
+  end
+
   defp releases do
     erts = System.get_env("SHELLY_HOME_ERTS") || @packaged_erts_url
 
     [
       shelly_home: [
+        version: release_version(),
         steps: [:assemble, &Burrito.wrap/1],
         burrito: [
           targets: [

@@ -77,6 +77,8 @@ defmodule ShellyHome.Shelly.Client do
   defp format_error(%Req.TransportError{reason: :timeout}), do: "timeout"
   defp format_error(%Req.TransportError{reason: :econnrefused}), do: "connection refused"
   defp format_error(%Req.TransportError{reason: :ehostunreach}), do: "host unreachable"
+  defp format_error(%Req.TransportError{reason: :enetunreach}), do: "network unreachable"
+  defp format_error(%Req.TransportError{reason: :eperm}), do: "permission denied"
   defp format_error(%{__exception__: true} = e), do: Exception.message(e)
   defp format_error(other), do: inspect(other)
 end
