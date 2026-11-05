@@ -43,5 +43,8 @@ npm-debug.log
 # OTP runtime used for packaging (rel/macos/build.sh)
 /.otp/
 
+# generated website
+/site/public/
+
 # macOS Finder metadata
 .DS_Store

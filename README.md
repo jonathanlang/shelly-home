@@ -395,8 +395,8 @@ The app is self-signed, not notarised, so macOS is suspicious of it once:
    local network. Allow it, otherwise no Shelly is found.
 
 After that it is a normal app. The dashboard runs in the default browser.
-Later versions signed with the same identity keep both approvals: replace
-the app in *Applications* and start it.
+Later versions signed with the same identity keep the Local Network
+permission: replace the app in *Applications* and start it.
 
 ### What it leaves on disk
 
@@ -445,6 +445,20 @@ MIX_ENV=prod mix release
 SECRET_KEY_BASE=$(mix phx.gen.secret) PHX_SERVER=true PHX_HOST=nas.local PORT=4000 \
   _build/prod/rel/shelly_home/bin/shelly_home start
 ```
+
+## Website
+
+`site/` holds a single-page website that explains the app, with an interactive
+demo on made-up devices. `site/page.html` is the source. The build inlines the
+D-DIN fonts and icons and fills in version and download size:
+
+```bash
+python3 site/build.py
+```
+
+Upload `site/public/` to any web server: `index.html` plus `downloads/` with
+the current zip from `dist/`. The page loads nothing from other servers. While
+the zip is missing, its download buttons say "Download coming soon".
 
 ## Development
 

@@ -1,0 +1,844 @@
+<title>Shelly Home</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/*@font-faces*/
+
+/* Layout: a spec sheet for a fuse box. DIN lettering set flush left, one live
+   panel up top, plain datasheet rows below. Colors come from the app's theme. */
+:root {
+  color-scheme: light;
+  --bg: oklch(97.2% .007 245);
+  --surface: oklch(99.5% .003 245);
+  --sunken: oklch(94.2% .009 245);
+  --ink: oklch(24% .026 258);
+  --muted: oklch(45% .026 256);
+  --line: oklch(87.5% .013 250);
+  --accent: oklch(49% .15 242);
+  --accent-ink: oklch(98% .01 240);
+  --ok: oklch(49% .115 165);
+  --warn: oklch(52% .125 62);
+  --err: oklch(51% .19 25);
+  --info: oklch(49% .135 248);
+  --display: "D-DIN Condensed", "Bahnschrift SemiCondensed", "DIN Condensed", "Arial Narrow", sans-serif;
+  --body: "D-DIN", "Bahnschrift", "DIN Alternate", system-ui, sans-serif;
+  --ui: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: oklch(17.6% .016 260);
+    --surface: oklch(21.6% .018 260);
+    --sunken: oklch(15.2% .014 260);
+    --ink: oklch(94.5% .01 250);
+    --muted: oklch(73% .022 255);
+    --line: oklch(31% .02 260);
+    --accent: oklch(79% .13 215);
+    --accent-ink: oklch(18% .03 230);
+    --ok: oklch(77% .14 162);
+    --warn: oklch(81% .14 80);
+    --err: oklch(72% .17 22);
+    --info: oklch(77% .11 240);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: oklch(17.6% .016 260);
+  --surface: oklch(21.6% .018 260);
+  --sunken: oklch(15.2% .014 260);
+  --ink: oklch(94.5% .01 250);
+  --muted: oklch(73% .022 255);
+  --line: oklch(31% .02 260);
+  --accent: oklch(79% .13 215);
+  --accent-ink: oklch(18% .03 230);
+  --ok: oklch(77% .14 162);
+  --warn: oklch(81% .14 80);
+  --err: oklch(72% .17 22);
+  --info: oklch(77% .11 240);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 1.125rem/1.55 var(--body);
+  -webkit-font-smoothing: antialiased;
+}
+img { max-width: 100%; }
+[hidden] { display: none !important; }
+a { color: var(--accent); text-underline-offset: .18em; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+code { font-family: var(--mono); font-size: .84em; }
+h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 700; text-wrap: balance; }
+h2 { font-size: clamp(2.5rem, 5.4vw, 4.4rem); line-height: 1; }
+h3 { font-size: 1.7rem; line-height: 1.1; }
+p { margin: 0; }
+section[id] { scroll-margin-top: 1.5rem; }
+.i { width: 1em; height: 1em; flex: none; }
+
+.wrap {
+  max-width: 86rem;
+  margin-inline: auto;
+  padding-left: max(clamp(16px, 4vw, 40px), env(safe-area-inset-left, 0px));
+  padding-right: max(clamp(16px, 4vw, 40px), env(safe-area-inset-right, 0px));
+}
+.band { padding-block: clamp(3.5rem, 8vw, 6.5rem); border-top: 1px solid var(--line); }
+.prose { max-width: 38rem; color: var(--muted); }
+.prose strong { color: var(--ink); font-weight: 700; }
+
+/* top bar */
+.top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: 1.25rem; }
+.brand { display: inline-flex; align-items: center; gap: .6rem; color: var(--ink); text-decoration: none; font-weight: 700; }
+.brand svg { width: 1.9rem; height: 1.9rem; }
+.top nav { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; }
+.top nav a { color: var(--muted); text-decoration: none; font-size: 1rem; }
+.top nav a:hover { color: var(--ink); }
+
+/* hero */
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 1.5rem clamp(2rem, 5vw, 5rem);
+  align-items: end;
+  padding-block: clamp(1.5rem, 4vw, 3.5rem) clamp(2rem, 4vw, 3rem);
+}
+h1 { font-size: clamp(4.4rem, 11.8vw, 11.5rem); line-height: .86; letter-spacing: -.012em; }
+h1 span { display: block; color: var(--accent); }
+.hero-side { display: grid; gap: 1.25rem; min-width: 0; padding-bottom: .5rem; }
+.lede { font-size: clamp(1.25rem, 1.9vw, 1.5rem); line-height: 1.35; }
+.lede em { font-style: normal; color: var(--muted); display: block; margin-top: .35rem; }
+.cta-row { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.1rem; }
+.cta {
+  display: inline-flex; align-items: center; gap: .55rem;
+  padding: .72rem 1.3rem .66rem;
+  background: var(--accent); color: var(--accent-ink);
+  border-radius: 4px; font-weight: 700; text-decoration: none;
+  transition: transform .12s ease, filter .12s ease;
+}
+.cta:hover { filter: brightness(1.08); }
+.cta:active { transform: translateY(1px); }
+.cta.is-off { background: var(--sunken); color: var(--muted); cursor: default; filter: none; transform: none; }
+.cta-meta { font: .78rem/1.3 var(--mono); color: var(--muted); }
+
+/* demo window */
+.demo { padding-bottom: clamp(3rem, 7vw, 5.5rem); }
+.demo-note { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1.5rem; margin-bottom: .8rem; font-size: 1.02rem; color: var(--muted); }
+.demo-note strong { color: var(--ink); }
+.linkish { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: .18em; }
+.win {
+  position: relative;
+  border: 1px solid var(--line); border-radius: 12px;
+  background: var(--bg); overflow: hidden;
+  box-shadow: 0 30px 60px -38px color-mix(in oklch, var(--ink) 55%, transparent);
+}
+.win-bar {
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: .75rem;
+  padding: .55rem .85rem; background: var(--sunken); border-bottom: 1px solid var(--line);
+  font: .75rem/1 var(--mono); color: var(--muted);
+}
+.win-dots { display: flex; gap: .4rem; }
+.win-dots i { width: .68rem; height: .68rem; border-radius: 50%; background: color-mix(in oklch, var(--ink) 18%, transparent); }
+.win-url { padding: .32rem 1.6rem; border-radius: 6px; background: var(--surface); }
+.win-tag { justify-self: end; white-space: nowrap; }
+
+/* the app inside the window: same system font and shapes as the real thing */
+.app { container-type: inline-size; padding: clamp(.8rem, 2vw, 1.4rem); font: 400 14px/1.4 var(--ui); }
+.app-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1rem; margin-bottom: .9rem; }
+.app-title { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem; }
+.app-title b { font-size: 1.55rem; font-weight: 600; letter-spacing: -.01em; }
+.live { display: inline-flex; align-items: center; gap: .4rem; padding: .16rem .55rem; border: 1px solid var(--line); border-radius: 99px; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.live i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.live.busy i { background: var(--accent); animation: blink 1s ease-in-out infinite; }
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.tbtn { display: inline-flex; align-items: center; gap: .35rem; padding: .32rem .75rem; border: 0; border-radius: 99px; background: transparent; color: var(--ink); font: 500 13px/1.3 var(--ui); cursor: pointer; }
+.tbtn:hover { background: color-mix(in oklch, var(--ink) 7%, transparent); }
+.tbtn.primary { background: var(--accent); color: var(--accent-ink); }
+.tbtn.primary:hover { filter: brightness(1.08); background: var(--accent); }
+.tbtn[disabled] { opacity: .5; cursor: default; }
+.subnet { display: inline-flex; align-items: center; gap: .4rem; padding: .3rem .8rem; border: 1px solid var(--line); border-radius: 99px; background: var(--surface); font: 12px/1.3 var(--mono); color: var(--muted); }
+.spin { animation: spin 1s linear infinite; }
+
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; margin-bottom: .9rem; }
+.stat {
+  display: flex; align-items: center; gap: .7rem; min-width: 0; padding: .7rem .8rem; text-align: left;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink);
+  font: inherit; cursor: pointer; transition: border-color .15s ease, transform .15s ease;
+}
+.stat:hover:not([disabled]) { transform: translateY(-1px); border-color: color-mix(in oklch, var(--ink) 24%, transparent); }
+.stat[disabled] { cursor: default; opacity: .78; }
+.stat.active { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in oklch, var(--accent) 28%, transparent); }
+.stat-ico { display: grid; place-items: center; flex: none; width: 2.3rem; height: 2.3rem; border-radius: 10px; font-size: 1.15rem; }
+.t-accent { color: var(--accent); background: color-mix(in oklch, var(--accent) 14%, transparent); }
+.t-ok { color: var(--ok); background: color-mix(in oklch, var(--ok) 14%, transparent); }
+.t-warn { color: var(--warn); background: color-mix(in oklch, var(--warn) 15%, transparent); }
+.t-info { color: var(--info); background: color-mix(in oklch, var(--info) 14%, transparent); }
+.stat-txt { display: block; min-width: 0; }
+.stat-txt small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: var(--muted); }
+.stat-txt small:first-child { font-weight: 500; letter-spacing: .06em; text-transform: uppercase; }
+.stat-txt b { display: block; font-size: 1.45rem; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; }
+
+.card { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow: hidden; }
+.card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 1rem; padding: .55rem .8rem; border-bottom: 1px solid var(--line); }
+.filter { display: inline-flex; align-items: center; gap: .4rem; width: min(100%, 17rem); padding: .28rem .7rem; border: 1px solid var(--line); border-radius: 99px; background: var(--bg); color: var(--muted); }
+.filter input { width: 100%; min-width: 0; border: 0; outline: 0; background: none; color: var(--ink); font: 13px/1.4 var(--ui); }
+.filter:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.count { font-size: 11.5px; color: var(--muted); }
+.scroll { overflow-x: auto; }
+table.dev { width: 100%; border-collapse: collapse; font-size: 13px; }
+.dev th { padding: .5rem .55rem; text-align: left; white-space: nowrap; }
+.dev th button { display: inline-flex; align-items: center; gap: .15rem; padding: 0; border: 0; background: none; color: var(--muted); font: 500 10.5px/1.2 var(--ui); letter-spacing: .07em; text-transform: uppercase; cursor: pointer; }
+.dev th button:hover, .dev th[aria-sort="ascending"] button, .dev th[aria-sort="descending"] button { color: var(--ink); }
+.dev th .i { font-size: 12px; opacity: 0; }
+.dev th[aria-sort="ascending"] .i, .dev th[aria-sort="descending"] .i { opacity: 1; }
+.dev th[aria-sort="descending"] .i { transform: rotate(180deg); }
+.dev td { padding: .5rem .55rem; border-top: 1px solid color-mix(in oklch, var(--ink) 7%, transparent); vertical-align: middle; }
+.dev .ctr { text-align: center; }
+.dev tbody tr { cursor: pointer; transition: background-color .12s ease; }
+.dev tbody tr:hover { background: color-mix(in oklch, var(--ink) 3.5%, transparent); }
+.dev tbody tr.sel { background: color-mix(in oklch, var(--accent) 8%, transparent); }
+.dev tbody tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+.dev tbody tr.down { opacity: .5; }
+.dev tbody tr.ro { cursor: default; }
+.dev input[type="checkbox"] { width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--accent); cursor: inherit; display: block; }
+.dname { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .4rem; font-weight: 500; }
+.dsub { font-size: 11px; color: var(--muted); }
+.dsub code { font-size: 10.5px; }
+.fw { font: 12px/1.3 var(--mono); }
+.ipc { font: 12px/1.3 var(--mono); white-space: nowrap; }
+.chip { display: inline-flex; align-items: center; gap: .2rem; padding: 0 .4rem; border: 1px solid; border-radius: 99px; font-size: 10px; font-weight: 500; line-height: 1.5; white-space: nowrap; }
+.chip.warn { color: var(--warn); border-color: color-mix(in oklch, var(--warn) 45%, transparent); background: color-mix(in oklch, var(--warn) 13%, transparent); }
+.chip.info { color: var(--info); border-color: color-mix(in oklch, var(--info) 35%, transparent); background: color-mix(in oklch, var(--info) 10%, transparent); }
+.chip.ghost { color: var(--muted); border-color: color-mix(in oklch, var(--ink) 13%, transparent); background: color-mix(in oklch, var(--ink) 5%, transparent); }
+.set { display: inline-flex; align-items: center; gap: .3rem; min-width: 2.7rem; justify-content: center; padding: .05rem .45rem; border-radius: 99px; font-size: 11px; font-weight: 500; transition: background-color .25s ease, color .25s ease; }
+.set i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.set.on { color: var(--ok); background: color-mix(in oklch, var(--ok) 15%, transparent); }
+.set.off { color: var(--muted); background: color-mix(in oklch, var(--ink) 6%, transparent); }
+.set.na { color: color-mix(in oklch, var(--ink) 35%, transparent); }
+.out { display: inline-flex; align-items: center; gap: .3rem; max-width: 11rem; padding: .05rem .5rem; border: 1px solid; border-radius: 99px; font-size: 11px; white-space: nowrap; }
+.out b { font-weight: 600; }
+.out.on { color: var(--ok); border-color: color-mix(in oklch, var(--ok) 35%, transparent); background: color-mix(in oklch, var(--ok) 10%, transparent); }
+.out.off { color: var(--muted); border-color: color-mix(in oklch, var(--ink) 12%, transparent); background: color-mix(in oklch, var(--ink) 5%, transparent); }
+.out.cover { color: var(--info); border-color: color-mix(in oklch, var(--info) 35%, transparent); background: color-mix(in oklch, var(--info) 10%, transparent); }
+.sig { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; }
+.sig i { width: 3px; border-radius: 1px; background: color-mix(in oklch, var(--ink) 16%, transparent); }
+.sig i:nth-child(1) { height: 4px; } .sig i:nth-child(2) { height: 6px; } .sig i:nth-child(3) { height: 9px; } .sig i:nth-child(4) { height: 12px; }
+.sig[data-l="1"] i:nth-child(-n+1), .sig[data-l="2"] i:nth-child(-n+2), .sig[data-l="3"] i:nth-child(-n+3), .sig[data-l="4"] i:nth-child(-n+4) { background: var(--ok); }
+.sigrow { display: flex; align-items: center; gap: .4rem; white-space: nowrap; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.up { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+.res { display: inline-flex; align-items: center; gap: .25rem; margin-top: .15rem; font-size: 11px; }
+.res.ok { color: var(--ok); } .res.pending { color: var(--warn); } .res.err { color: var(--err); }
+.res button { display: inline-grid; place-items: center; padding: 0; border: 0; background: none; color: inherit; opacity: .6; font-size: 11px; cursor: pointer; }
+.res button:hover { opacity: 1; }
+
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .5rem; min-height: 3.1rem; margin-top: .7rem; padding: .5rem .7rem; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.bar-empty { color: var(--muted); font-size: 12.5px; }
+.bar-count { display: inline-flex; align-items: center; gap: .4rem; font-size: 13px; }
+.bar-count b { display: inline-grid; place-items: center; min-width: 1.7rem; padding: .08rem .4rem; border-radius: 99px; background: var(--accent); color: var(--accent-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.grp { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 99px; background: var(--bg); font-size: 12px; }
+.grp span { display: inline-flex; align-items: center; gap: .25rem; padding: 0 .3rem 0 .6rem; color: var(--muted); }
+.abtn { padding: .2rem .5rem; border: 0; border-radius: 99px; background: none; color: var(--ink); font: 500 12px/1.3 var(--ui); cursor: pointer; }
+.abtn:hover { background: color-mix(in oklch, var(--ink) 8%, transparent); }
+.abtn.warn { display: inline-flex; align-items: center; gap: .25rem; padding: .25rem .65rem; background: var(--warn); color: var(--bg); font-weight: 600; }
+.abtn.warn:hover { filter: brightness(1.08); background: var(--warn); }
+.abtn.danger { display: inline-flex; align-items: center; gap: .25rem; padding: .22rem .6rem; border: 1px solid var(--err); color: var(--err); }
+.abtn.solid { padding: .25rem .75rem; background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.abtn.solid:hover { filter: brightness(1.08); background: var(--accent); }
+.bar-q { font-size: 13px; }
+.toast { position: absolute; top: .3rem; right: .55rem; z-index: 2; max-width: calc(100% - 1.8rem); padding: .45rem .8rem; border-radius: 10px; background: var(--ink); color: var(--bg); font: 500 12.5px/1.3 var(--ui); box-shadow: 0 10px 24px -12px color-mix(in oklch, var(--ink) 70%, transparent); }
+.toast.bad { background: var(--err); color: var(--bg); }
+.hint { animation: hint 1.6s ease-out infinite; }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes blink { 50% { opacity: .3; } }
+@keyframes hint {
+  0% { box-shadow: 0 0 0 0 color-mix(in oklch, var(--accent) 55%, transparent); }
+  100% { box-shadow: 0 0 0 11px color-mix(in oklch, var(--accent) 0%, transparent); }
+}
+@container (max-width: 1060px) { .c-ip, .c-sig { display: none; } }
+@container (max-width: 860px) { .c-out, .c-eco, .c-mat { display: none; } }
+@container (max-width: 640px) {
+  .c-ap, .c-auto, .c-ble { display: none; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stat-ico, .subnet { display: none; }
+  .stat-txt small { white-space: normal; }
+}
+
+/* why: 35 modules on a rail */
+.rail { position: relative; display: grid; grid-template-columns: repeat(35, minmax(0, 1fr)); gap: 3px; margin-bottom: clamp(2rem, 4vw, 3rem); padding-block: .9rem; }
+.rail::before { content: ""; position: absolute; inset: 50% 0 auto; height: 2.1rem; transform: translateY(-50%); border-block: 1px solid var(--line); background: var(--sunken); }
+.mod { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: space-between; height: 5.4rem; padding: .45rem 0 .5rem; border: 1px solid var(--line); border-radius: 2px; background: var(--surface); }
+.mod::after { content: ""; width: 42%; height: 1.1rem; border-radius: 1px; background: color-mix(in oklch, var(--ink) 12%, transparent); }
+.mod i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.mod.up i { background: var(--warn); }
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.25rem clamp(2rem, 6vw, 6rem); align-items: start; }
+
+/* datasheet */
+.head { display: grid; gap: .9rem; max-width: 44rem; margin-bottom: clamp(1.75rem, 4vw, 2.75rem); }
+.spec { width: 100%; border-collapse: collapse; }
+.spec th { padding: 0 1.5rem .6rem 0; text-align: left; font-size: .8rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.spec td { padding: .8rem 1.5rem .8rem 0; border-top: 1px solid var(--line); vertical-align: baseline; }
+.spec td:first-child { font-weight: 700; white-space: nowrap; }
+.spec td:nth-child(2) { color: var(--muted); }
+.spec td:last-child, .spec th:last-child { padding-right: 0; }
+.spec td code { color: var(--ink); white-space: nowrap; }
+.foot-note { margin-top: 1.25rem; font-size: 1rem; color: var(--muted); max-width: 44rem; }
+
+/* sequences */
+.steps { display: grid; gap: 1.5rem clamp(1.5rem, 3vw, 2.5rem); margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.steps.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.steps.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.steps li { display: grid; align-content: start; gap: .45rem; min-width: 0; counter-increment: step; }
+.steps li::before { content: counter(step); font: 700 3.4rem/1 var(--display); color: var(--accent); }
+.steps p { font-size: 1.04rem; color: var(--muted); }
+.steps code { display: block; margin-top: .35rem; overflow-wrap: anywhere; color: var(--ink); }
+
+/* local network */
+.path { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .9fr) minmax(0, 1fr) minmax(0, .9fr) minmax(0, 1fr); align-items: center; margin: 0 0 clamp(1.75rem, 4vw, 2.5rem); padding: 0; list-style: none; }
+.node { padding: .9rem 1rem; border: 1px solid var(--line); background: var(--surface); text-align: center; font-weight: 700; line-height: 1.2; }
+.node small { display: block; margin-top: .2rem; font: 400 .74rem/1.3 var(--mono); color: var(--muted); }
+.node.main { border-color: var(--accent); color: var(--accent); }
+.wire { position: relative; padding-bottom: 1.5rem; text-align: center; font: .72rem/1.2 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.wire::after { content: ""; position: absolute; left: 0; right: 0; bottom: .55rem; height: 1px; background: var(--accent); }
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem clamp(2rem, 6vw, 6rem); margin: 0; }
+.facts div { min-width: 0; }
+.facts dt { font-weight: 700; }
+.facts dd { margin: .15rem 0 0; color: var(--muted); font-size: 1.04rem; }
+.path-kbd { color: var(--ink); font-weight: 700; }
+
+/* closing */
+.close { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 1.5rem 3rem; }
+.close h2 { font-size: clamp(3rem, 8vw, 6.5rem); line-height: .92; }
+.close .cta-row { padding-bottom: .4rem; }
+footer { border-top: 1px solid var(--line); padding-block: 1.75rem 2.25rem; font-size: .98rem; color: var(--muted); }
+.foot { display: grid; gap: .5rem; }
+.foot p:first-child { color: var(--ink); }
+
+@media (max-width: 1000px) {
+  .steps.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 820px) {
+  .hero, .split { grid-template-columns: minmax(0, 1fr); }
+  .steps.three { grid-template-columns: minmax(0, 1fr); }
+  .path { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .wire { padding: .5rem 0 .5rem 1.1rem; text-align: left; }
+  .wire::after { left: .4rem; right: auto; top: 0; bottom: 0; width: 1px; height: auto; }
+  .rail { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+  .rail::before { display: none; }
+  .mod { height: 4.2rem; }
+}
+@media (max-width: 640px) {
+  .top nav { display: none; }
+  .steps.four, .facts { grid-template-columns: minmax(0, 1fr); }
+  .win-tag { display: none; }
+  .win-bar { grid-template-columns: auto 1fr; }
+  .win-url { justify-self: start; padding-inline: .8rem; }
+  .spec, .spec tbody, .spec tr, .spec td { display: block; }
+  .spec thead { display: none; }
+  .spec tr { padding-block: .8rem; border-top: 1px solid var(--line); }
+  .spec td { padding: 0; border: 0; }
+  .spec td:first-child { white-space: normal; }
+  .spec td code { white-space: normal; overflow-wrap: anywhere; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
+</style>
+
+<!--@sprite-->
+
+<header class="wrap top">
+  <a class="brand" href="#top"><svg aria-hidden="true"><use href="#logo"></use></svg>Shelly Home</a>
+  <nav aria-label="On this page">
+    <a href="#changes">What it changes</a>
+    <a href="#how">How it works</a>
+    <a href="#install">Install</a>
+    <a href="#faq">Good to know</a>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="wrap hero">
+    <h1>35 Shellys. <span>1 screen.</span></h1>
+    <div class="hero-side">
+      <p class="lede">Shelly Home finds every Shelly on your network, shows firmware and settings side by side, and changes them on as many devices as you select.
+        <em>It runs on your Mac. No cloud, no account.</em></p>
+      <div class="cta-row">
+        <a class="cta" data-download href="downloads/Shelly-Home-macos_arm.zip"><svg class="i" aria-hidden="true"><use href="#i-tray"></use></svg><span data-label>Download for Mac</span></a>
+        <span class="cta-meta">v{{VERSION}} · Apple Silicon · {{SIZE}} MB</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap demo" aria-label="Interactive demo">
+    <p class="demo-note">
+      <span><strong>Try it.</strong> Click <strong>Updates</strong>, then <strong>Update stable</strong>. The devices are made up and nothing leaves this page.</span>
+      <button class="linkish" id="demo-reset" type="button">Reset demo</button>
+    </p>
+    <div class="win">
+      <div class="win-bar">
+        <span class="win-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="win-url">localhost:4040</span>
+        <span class="win-tag">Demo</span>
+      </div>
+      <div class="toast" id="toast" role="status" hidden></div>
+      <div class="app">
+        <div class="app-head">
+          <div class="app-title">
+            <b>Devices</b>
+            <span class="live" id="live"><i></i><span id="live-txt">live</span></span>
+          </div>
+          <div class="tools">
+            <button class="tbtn" id="btn-refresh" type="button"><svg class="i" aria-hidden="true"><use href="#i-refresh"></use></svg>Refresh</button>
+            <span class="subnet"><svg class="i" aria-hidden="true"><use href="#i-globe"></use></svg>192.168.1.0/24</span>
+            <button class="tbtn primary" id="btn-scan" type="button"><svg class="i" aria-hidden="true"><use href="#i-search"></use></svg><span id="scan-txt">Scan network</span></button>
+          </div>
+        </div>
+
+        <div class="stats">
+          <button class="stat" id="stat-all" data-group="all" type="button"><span class="stat-ico t-accent"><svg class="i" aria-hidden="true"><use href="#i-chip"></use></svg></span><span class="stat-txt"><small>Discovered</small><b>0</b><small data-cap="devices on the subnet">devices on the subnet</small></span></button>
+          <button class="stat" id="stat-online" data-group="online" type="button"><span class="stat-ico t-ok"><svg class="i" aria-hidden="true"><use href="#i-signal"></use></svg></span><span class="stat-txt"><small>Online</small><b>0</b><small data-cap="reachable right now">reachable right now</small></span></button>
+          <button class="stat" id="stat-updates" data-group="updates" type="button"><span class="stat-ico t-warn"><svg class="i" aria-hidden="true"><use href="#i-tray"></use></svg></span><span class="stat-txt"><small>Updates</small><b>0</b><small data-cap="stable firmware available">stable firmware available</small></span></button>
+          <button class="stat" id="stat-restart" data-group="restart" type="button"><span class="stat-ico t-info"><svg class="i" aria-hidden="true"><use href="#i-power"></use></svg></span><span class="stat-txt"><small>Restart pending</small><b>0</b><small data-cap="change not yet applied">change not yet applied</small></span></button>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <label class="filter"><svg class="i" aria-hidden="true"><use href="#i-search"></use></svg><input id="filter" type="text" placeholder="Filter by name, IP, model…" autocomplete="off" aria-label="Filter devices"></label>
+            <span class="count" id="count"></span>
+          </div>
+          <div class="scroll">
+            <table class="dev">
+              <thead>
+                <tr id="dev-head">
+                  <th><input type="checkbox" id="select-all" aria-label="Select all visible devices"></th>
+                  <th data-col="name"><button type="button">Device <svg class="i" aria-hidden="true"><use href="#i-chev"></use></svg></button></th>
+                  <th class="c-ip" data-col="ip"><button type="button">IP <svg class="i" aria-hidden="true"><use href="#i-chev"></use></svg></button></th>
+                  <th data-col="fw"><button type="button">Firmware <svg class="i" aria-hidden="true"><use href="#i-chev"></use></svg></button></th>
+                  <th class="c-out" data-col="out"><button type="button">Outputs <svg class="i" aria-hidden="true"><use href="#i-chev"></use></svg></button></th>
+                  <th class="ctr c-ble" data-col="ble"><button type="button">Bluetooth <svg class="i" aria-hidden="true"><use href="#i-chev"></use></svg></button></th>
+                  <th class="ctr c-ap" data-col="ap"><button type="button">AP <svg class="i" aria-hidden="true"><use href="#i-chev"></use></svg></button></th>
+                  <th class="ctr c-auto" data-col="auto"><button type="button">Auto-update <svg class="i" aria-hidden="true"><use href="#i-chev"></use></svg></button></th>
+                  <th class="ctr c-eco" data-col="eco"><button type="button">Eco <svg class="i" aria-hidden="true"><use href="#i-chev"></use></svg></button></th>
+                  <th class="ctr c-mat" data-col="matter"><button type="button">Matter <svg class="i" aria-hidden="true"><use href="#i-chev"></use></svg></button></th>
+                  <th class="c-sig" data-col="rssi"><button type="button">Signal <svg class="i" aria-hidden="true"><use href="#i-chev"></use></svg></button></th>
+                </tr>
+              </thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="bar" id="bar" aria-live="polite"></div>
+      </div>
+    </div>
+    <noscript><p class="foot-note">The demo needs JavaScript. Everything else on this page works without it.</p></noscript>
+  </section>
+
+  <section class="band">
+    <div class="wrap">
+      <div class="rail" id="rail" aria-hidden="true"></div>
+      <div class="split">
+        <h2>Every Shelly has its own web page.</h2>
+        <p class="prose">That works for one device. This app started in a house with 35 of them, where switching Bluetooth off everywhere meant opening 35 addresses, one after the other. Shelly Home puts them all in one table, so you can see which ones differ and change them together.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="changes">
+    <div class="wrap">
+      <div class="head">
+        <h2>What you can change at once</h2>
+        <p class="prose">Select any number of devices and pick an action. It runs on all of them, eight at a time, and each device reports back on its own.</p>
+      </div>
+      <table class="spec">
+        <thead><tr><th scope="col">Setting</th><th scope="col">What happens</th><th scope="col">Sent to each device</th></tr></thead>
+        <tbody>
+          <tr><td>Bluetooth</td><td>Switches Bluetooth on or off, on old and new firmware alike.</td><td><code>BLE.SetConfig</code></td></tr>
+          <tr><td>Access point</td><td>Turns the device's own Wi-Fi network on or off.</td><td><code>WiFi.SetConfig</code></td></tr>
+          <tr><td>Auto-update</td><td>Adds or removes the daily update job that Shelly's web interface uses.</td><td><code>Schedule.Create</code> / <code>Schedule.Delete</code></td></tr>
+          <tr><td>Eco mode</td><td>Switches eco mode. Asks you first.</td><td><code>Sys.SetConfig</code></td></tr>
+          <tr><td>Relays and lights</td><td>Turns every switch and light output on or off. Covers are left alone.</td><td><code>Switch.Set</code> / <code>Light.Set</code></td></tr>
+          <tr><td>Firmware</td><td>Installs the stable or beta update wherever one is available. Asks you first.</td><td><code>Shelly.Update</code></td></tr>
+          <tr><td>Reboot</td><td>Restarts the selected devices. Asks you first.</td><td><code>Shelly.Reboot</code></td></tr>
+        </tbody>
+      </table>
+      <p class="foot-note">If a device says a change needs a restart, Shelly Home reboots it right away. The table also shows outputs, Matter, signal strength and uptime for every device.</p>
+    </div>
+  </section>
+
+  <section class="band" id="how">
+    <div class="wrap">
+      <div class="head"><h2>From scan to confirmed</h2></div>
+      <ol class="steps four">
+        <li><h3>Scan</h3><p>Shelly Home asks every address on your subnet whether it is a Shelly, 64 at a time. A full network takes about ten seconds.<code>GET /shelly</code></p></li>
+        <li><h3>Select</h3><p>Click rows, or let a card do it. <em>Updates</em> picks every device with a stable update, <em>Restart pending</em> every device waiting for a reboot.</p></li>
+        <li><h3>Apply</h3><p>Pick an action. A badge under each device name shows what happened to that device, and errors say why.<code>POST /rpc</code></p></li>
+        <li><h3>Confirm</h3><p>Devices are polled every 30 seconds. A firmware badge only clears once the device is back online and reports the new version.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="band" id="local">
+    <div class="wrap">
+      <div class="head"><h2>It stays on your network.</h2></div>
+      <ol class="path" aria-label="How data flows">
+        <li class="node">Your browser</li>
+        <li class="wire">localhost:4040</li>
+        <li class="node main">Shelly Home<small>on your Mac</small></li>
+        <li class="wire">192.168.1.0/24</li>
+        <li class="node">Your Shellys</li>
+      </ol>
+      <dl class="facts">
+        <div><dt>Direct connection</dt><dd>The app talks straight to your devices. The Shelly cloud can stay off.</dd></div>
+        <div><dt>No account</dt><dd>No sign-up, no database and no tracking. Everything stays on your Mac.</dd></div>
+        <div><dt>Only on your Mac</dt><dd>The dashboard listens on localhost, so other devices on your network can't open it.</dd></div>
+        <div><dt>Firmware comes from Shelly</dt><dd>When you install an update, the device downloads it from Shelly itself.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="band" id="install">
+    <div class="wrap">
+      <div class="head">
+        <h2>Three steps on first launch</h2>
+        <p class="prose">Shelly Home is signed, but not notarised by Apple, so macOS asks you to approve it once.</p>
+      </div>
+      <ol class="steps three">
+        <li><h3>Unzip and move</h3><p>Unzip the download and drag <span class="path-kbd">Shelly Home</span> to Applications.</p></li>
+        <li><h3>Open anyway</h3><p>Open the app. macOS refuses the first time. Go to <span class="path-kbd">System Settings › Privacy &amp; Security</span>, scroll down and click <span class="path-kbd">Open Anyway</span>.</p></li>
+        <li><h3>Allow the network</h3><p>Allow <span class="path-kbd">Local Network</span> when macOS asks. Without it no device can be reached, and the dashboard tells you so.</p></li>
+      </ol>
+      <p class="foot-note">The dashboard then opens in your browser at <code>localhost:4040</code>. The app has no window of its own, so stop it with <strong>Quit</strong> at the top right of the dashboard. New versions keep the Local Network permission.</p>
+    </div>
+  </section>
+
+  <section class="band" id="faq">
+    <div class="wrap">
+      <div class="head"><h2>Good to know</h2></div>
+      <dl class="facts">
+        <div><dt>Which devices work?</dt><dd>Shelly Gen2 and newer: Plus, Pro, Mini, Gen3 and Gen4. It is built and tested on Gen3 and Gen4 devices. Gen1 devices are listed but can't be changed.</dd></div>
+        <div><dt>My Shellys have a password.</dt><dd>That isn't supported yet. Password-protected devices show up as offline.</dd></div>
+        <div><dt>My network isn't 192.168.1.x.</dt><dd>Type yours next to Scan network, for example <code>192.168.2.x</code>. The app remembers it.</dd></div>
+        <div><dt>Can I use it away from home?</dt><dd>No. Your Mac has to be on the same network as your devices.</dd></div>
+        <div><dt>Which Macs does it run on?</dt><dd>Macs with Apple Silicon and macOS 12 or newer. There is no download for Intel Macs, Windows or Linux yet.</dd></div>
+        <div><dt>Can it change Matter?</dt><dd>Not yet. The table shows whether Matter is on and how many fabrics a device has joined.</dd></div>
+        <div><dt>Does it protect the dashboard?</dt><dd>There is no login. On the Mac that is fine, because only your own computer can reach it.</dd></div>
+        <div><dt>Is this an official Shelly app?</dt><dd>No. Shelly Home is an independent project with no connection to Shelly Group.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="band">
+    <div class="wrap close">
+      <h2>See all your Shellys.</h2>
+      <div class="cta-row">
+        <a class="cta" data-download href="downloads/Shelly-Home-macos_arm.zip"><svg class="i" aria-hidden="true"><use href="#i-tray"></use></svg><span data-label>Download for Mac</span></a>
+        <span class="cta-meta">v{{VERSION}} · Apple Silicon · {{SIZE}} MB</span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <p>Shelly Home v{{VERSION}}. Made by <a href="https://jonathanlang.de">Jonathan Lang</a>.</p>
+    <p>Independent project, not affiliated with or endorsed by Shelly Group. Shelly is a trademark of Shelly Group.</p>
+    <p>This page sets no cookies and loads nothing from other servers.</p>
+  </div>
+</footer>
+
+<script>
+(() => {
+  // download: never show a dead link while the file isn't on the server yet
+  const dl = [...document.querySelectorAll("[data-download]")];
+  fetch(dl[0].getAttribute("href"), { method: "HEAD" })
+    .then((r) => { if (!r.ok) throw new Error("missing"); })
+    .catch(() => dl.forEach((a) => {
+      a.removeAttribute("href");
+      a.setAttribute("aria-disabled", "true");
+      a.classList.add("is-off");
+      a.querySelector("[data-label]").textContent = "Download coming soon";
+    }));
+
+  // 35 modules on a rail, three of them with an update waiting
+  const rail = document.getElementById("rail");
+  rail.innerHTML = Array.from({ length: 35 }, (_, n) =>
+    `<div class="mod${[6, 17, 28].includes(n) ? " up" : ""}"><i></i></div>`).join("");
+
+  // ---- demo: the dashboard's real behaviour with made-up devices -------------
+  const seed = () => [
+    { id: "bath", name: "Bathroom mirror", app: "Mini1G4", key: "shelly1minig4-a1c3e5", ip: "192.168.1.34", fw: "2.0.1", update: "2.1.0", out: [{ t: "switch", n: "switch:0", on: false }], ble: false, ap: false, auto: false, eco: false, matter: true, rssi: -62, up: "12d 4h" },
+    { id: "bed", name: "Bedroom", app: "DimmerG4", key: "shellydimmerg4-b2d4f6", ip: "192.168.1.23", fw: "2.1.0", out: [{ t: "light", n: "light:0", on: false }], ble: true, ap: false, auto: true, eco: false, matter: true, rssi: -48, up: "3d 9h", restart: true },
+    { id: "hall", name: "Hallway", app: "DimmerG3", key: "shellydimmerg3-c3e5a7", ip: "192.168.1.39", fw: "2.1.0", out: [{ t: "light", n: "light:0", on: true }], ble: false, ap: true, auto: true, eco: false, matter: false, rssi: -55, up: "21d 2h" },
+    { id: "kit", name: "Kitchen ceiling", app: "DimmerG4", key: "shellydimmerg4-d4f6b8", ip: "192.168.1.21", fw: "2.0.1", update: "2.1.0", out: [{ t: "light", n: "light:0", on: true }], ble: true, ap: false, auto: true, eco: false, matter: true, rssi: -44, up: "12d 4h" },
+    { id: "blind", name: "Living room blinds", app: "S2PMG4", key: "shelly2pmg4-e5a7c9", ip: "192.168.1.103", fw: "2.0.1", update: "2.1.0", out: [{ t: "cover", n: "cover:0", state: "closed" }], ble: false, ap: false, auto: false, eco: false, matter: true, rssi: -58, up: "12d 4h" },
+    { id: "off", name: "Office", app: "DimmerG3", key: "shellydimmerg3-f6b8d1", ip: "192.168.1.57", fw: "2.1.0", out: [{ t: "light", n: "light:0", on: false }], ble: true, ap: false, auto: true, eco: true, matter: false, rssi: -39, up: "8d 17h" },
+    { id: "ter", name: "Terrace socket", app: "PlugSG3", key: "shellyplugsg3-a7c9e2", ip: "192.168.1.88", fw: "2.1.0", out: [{ t: "switch", n: "String lights", on: true }], ble: false, ap: true, auto: false, eco: false, matter: true, rssi: -71, up: "5d 1h" },
+    { id: "cel", name: "Cellar", app: "SHDM-2", key: "shdm-2-b8d1f3", ip: "192.168.1.90", fw: "1.14.0", gen1: true, out: [], ble: null, ap: null, auto: null, eco: null, matter: null, rssi: -66, up: "" },
+  ].map((d) => ({ online: true, ...d }));
+
+  const CONFIRM = new Set(["eco_on", "eco_off", "update", "reboot"]);
+  const LABEL = {
+    ble_on: "Bluetooth on", ble_off: "Bluetooth off", ap_on: "Access point on", ap_off: "Access point off",
+    auto_on: "Auto-update on", auto_off: "Auto-update off", eco_on: "Eco mode on", eco_off: "Eco mode off",
+    relay_on: "Relays on", relay_off: "Relays off", update: "Install stable update", reboot: "Reboot",
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const rows = $("rows"), bar = $("bar");
+  let devices = seed(), sel = new Set(), res = {}, filter = "", sort = { col: "name", dir: 1 };
+  let scanning = false, asking = null, stage = 0, run = 0, toastTimer = 0;
+  const later = (fn, ms) => { const r = run; setTimeout(() => { if (r === run) fn(); }, ms); };
+
+  const icon = (n) => `<svg class="i" aria-hidden="true"><use href="#i-${n}"></use></svg>`;
+  const stamp = () => { $("live-txt").textContent = `live · updated ${new Date().toLocaleTimeString()}`; };
+  const toast = (msg, bad) => {
+    const t = $("toast");
+    t.textContent = msg; t.hidden = false; t.classList.toggle("bad", !!bad);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.hidden = true; }, 4200);
+  };
+
+  const groups = {
+    all: (d) => !d.gen1,
+    online: (d) => !d.gen1 && d.online,
+    updates: (d) => !d.gen1 && d.online && !!d.update,
+    restart: (d) => !d.gen1 && d.online && !!d.restart,
+  };
+  const ids = (g) => devices.filter(groups[g]).map((d) => d.id);
+  const same = (list) => list.length > 0 && list.length === sel.size && list.every((i) => sel.has(i));
+
+  const rank = (v) => (v === true ? 2 : v === false ? 1 : 0);
+  const ver = (v) => v.split(".").reduce((a, n) => a * 100 + Number(n), 0);
+  const keyOf = {
+    name: (d) => `${d.gen1 ? 1 : 0}${d.name.toLowerCase()}`,
+    ip: (d) => Number(d.ip.split(".").pop()),
+    fw: (d) => ver(d.fw),
+    out: (d) => d.out.filter((o) => o.on).length,
+    ble: (d) => rank(d.ble), ap: (d) => rank(d.ap), auto: (d) => rank(d.auto),
+    eco: (d) => rank(d.eco), matter: (d) => rank(d.matter), rssi: (d) => d.rssi,
+  };
+  const visible = () => {
+    const q = filter.trim().toLowerCase();
+    return devices
+      .filter((d) => !q || [d.name, d.ip, d.app, d.key, d.fw].some((v) => v.toLowerCase().includes(q)))
+      .sort((a, b) => {
+        const x = keyOf[sort.col](a), y = keyOf[sort.col](b);
+        return (x < y ? -1 : x > y ? 1 : a.name.localeCompare(b.name)) * sort.dir;
+      });
+  };
+
+  const flag = (v) => `<span class="set ${v === true ? "on" : v === false ? "off" : "na"}"><i></i>${v === true ? "on" : v === false ? "off" : "n/a"}</span>`;
+  const output = (o) => `<span class="out ${o.t === "cover" ? "cover" : o.on ? "on" : "off"}">${icon(o.t === "cover" ? "updown" : "bulb")}<span>${o.n}</span><b>${o.t === "cover" ? o.state : o.on ? "on" : "off"}</b></span>`;
+  const level = (r) => (r >= -55 ? 4 : r >= -65 ? 3 : r >= -75 ? 2 : 1);
+  const badge = (d) => {
+    const r = res[d.id];
+    if (!r) return "";
+    const ico = r.kind === "pending" ? `<svg class="i spin" aria-hidden="true"><use href="#i-refresh"></use></svg>` : icon(r.kind === "ok" ? "check" : "alert");
+    return `<div class="res ${r.kind}">${ico}${r.msg}<button type="button" data-dismiss="${d.id}" aria-label="Dismiss">${icon("x")}</button></div>`;
+  };
+  const row = (d) => `
+    <tr data-id="${d.id}" class="${[sel.has(d.id) ? "sel" : "", d.online ? "" : "down", d.gen1 ? "ro" : ""].join(" ")}">
+      <td><input type="checkbox" data-cb="${d.id}" aria-label="Select ${d.name}" ${sel.has(d.id) ? "checked" : ""} ${d.gen1 ? "disabled" : ""}></td>
+      <td>
+        <div class="dname">${d.name}
+          ${d.online ? "" : `<span class="chip ghost">offline</span>`}
+          ${d.gen1 ? `<span class="chip ghost">Gen1 · read-only</span>` : ""}
+          ${d.restart ? `<span class="chip info">restart pending</span>` : ""}
+        </div>
+        <div class="dsub">${d.app} · <code>${d.key}</code></div>
+        ${badge(d)}
+      </td>
+      <td class="ipc c-ip">${d.ip}</td>
+      <td><div class="fw">${d.fw}</div>${d.update ? `<span class="chip warn">${icon("upcircle")}${d.update}</span>` : ""}</td>
+      <td class="c-out">${d.out.map(output).join("") || `<span class="set na">n/a</span>`}</td>
+      <td class="ctr c-ble">${flag(d.ble)}</td>
+      <td class="ctr c-ap">${flag(d.ap)}</td>
+      <td class="ctr c-auto">${flag(d.auto)}</td>
+      <td class="ctr c-eco">${flag(d.eco)}</td>
+      <td class="ctr c-mat">${flag(d.matter)}</td>
+      <td class="c-sig"><div class="sigrow"><span class="sig" data-l="${level(d.rssi)}"><i></i><i></i><i></i><i></i></span>${d.rssi} dBm</div>${d.up ? `<div class="up">up ${d.up}</div>` : ""}</td>
+    </tr>`;
+
+  const group = (label, ico, on, off) => `<span class="grp"><span>${icon(ico)}${label}</span><button class="abtn" type="button" data-act="${on}">on</button><button class="abtn" type="button" data-act="${off}">off</button></span>`;
+  const renderBar = () => {
+    if (asking) {
+      bar.innerHTML = `<span class="bar-q">Run “${LABEL[asking]}” on ${sel.size} device${sel.size === 1 ? "" : "s"}?</span>
+        <button class="abtn solid${stage === 2 ? " hint" : ""}" type="button" data-yes>Run</button>
+        <button class="abtn" type="button" data-no>Cancel</button>`;
+    } else if (sel.size === 0) {
+      bar.innerHTML = `<span class="bar-empty">Select devices to see what you can do with them.</span>`;
+    } else {
+      bar.innerHTML = `<span class="bar-count"><b>${sel.size}</b>selected<button class="abtn" type="button" data-clear aria-label="Clear selection">${icon("x")}</button></span>
+        ${group("Bluetooth", "signal", "ble_on", "ble_off")}${group("AP", "wifi", "ap_on", "ap_off")}
+        ${group("Auto-update", "refresh", "auto_on", "auto_off")}${group("Eco", "sparkles", "eco_on", "eco_off")}
+        ${group("Relays", "bulb", "relay_on", "relay_off")}
+        <button class="abtn warn${stage === 1 ? " hint" : ""}" type="button" data-act="update">${icon("tray")}Update stable</button>
+        <button class="abtn danger" type="button" data-act="reboot">${icon("power")}Reboot</button>`;
+    }
+  };
+  const render = () => {
+    const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.cb : null;
+    const vis = visible();
+    rows.innerHTML = vis.map(row).join("") ||
+      `<tr class="ro"><td colspan="11" class="dsub" style="padding:2rem;text-align:center">${scanning ? "Scanning 192.168.1.0/24 for Shelly devices…" : "Nothing matches that filter."}</td></tr>`;
+    if (focused) { const el = rows.querySelector(`[data-cb="${focused}"]`); if (el) el.focus(); }
+
+    const counts = {
+      all: devices.length,
+      online: devices.filter((d) => d.online).length,
+      updates: ids("updates").length,
+      restart: ids("restart").length,
+    };
+    document.querySelectorAll(".stat").forEach((b) => {
+      const g = b.dataset.group, active = same(ids(g));
+      b.querySelector("b").textContent = counts[g];
+      b.disabled = counts[g] === 0;
+      b.classList.toggle("active", active);
+      b.classList.toggle("hint", g === "updates" && stage === 0 && counts.updates > 0);
+      const cap = b.querySelector("[data-cap]");
+      cap.textContent = active ? "selected · click to clear" : cap.dataset.cap;
+    });
+    const selectable = vis.filter((d) => !d.gen1);
+    $("select-all").checked = selectable.length > 0 && selectable.every((d) => sel.has(d.id));
+    $("count").textContent = `${vis.length} shown · auto-refresh every 30 s`;
+    document.querySelectorAll("#dev-head th[data-col]").forEach((th) => {
+      th.setAttribute("aria-sort", th.dataset.col === sort.col ? (sort.dir > 0 ? "ascending" : "descending") : "none");
+    });
+    $("live").classList.toggle("busy", scanning);
+    $("btn-scan").disabled = scanning;
+    $("scan-txt").textContent = scanning ? "Scanning…" : "Scan network";
+    if (scanning) $("live-txt").textContent = "scanning subnet";
+    renderBar();
+  };
+
+  const toggle = (id) => {
+    const d = devices.find((x) => x.id === id);
+    if (!d || d.gen1) return;
+    sel.has(id) ? sel.delete(id) : sel.add(id);
+    asking = null; render();
+  };
+
+  // what each action does to one device: [message] or an error
+  const apply = (d, act) => {
+    const on = act.endsWith("_on");
+    switch (act.replace(/_(on|off)$/, "")) {
+      case "ble": d.ble = on; return { msg: `Bluetooth ${on ? "on" : "off"}` };
+      case "ap": d.ap = on; return { msg: `AP ${on ? "on" : "off"}` };
+      case "auto":
+        if (d.auto === on) return { msg: `auto-update already ${on ? "on" : "off"}` };
+        d.auto = on; return { msg: on ? "auto-update on (daily, stable)" : "auto-update off" };
+      case "eco": d.eco = on; return { msg: `eco mode ${on ? "on" : "off"} (rebooting)`, reboot: true };
+      case "relay": {
+        const outs = d.out.filter((o) => o.t !== "cover");
+        if (!outs.length) return { err: "no switchable outputs" };
+        outs.forEach((o) => { o.on = on; });
+        return { msg: `${outs.length} output(s) ${on ? "on" : "off"}` };
+      }
+      case "reboot": return { msg: "rebooting", reboot: true };
+      default: return { err: "unknown action" };
+    }
+  };
+
+  const reboot = (d, wait, done) => {
+    later(() => { d.online = false; render(); }, wait);
+    later(() => { d.online = true; d.restart = false; d.up = "0m"; done(); stamp(); render(); }, wait + 1500);
+  };
+
+  const execute = (act) => {
+    const targets = devices.filter((d) => sel.has(d.id));
+    let ok = 0, failed = 0;
+    asking = null;
+    targets.forEach((d, n) => {
+      const wait = n * 140;
+      if (act === "update") {
+        if (!d.update) { failed++; res[d.id] = { kind: "err", msg: "no stable update available" }; return; }
+        ok++;
+        const version = d.update;
+        res[d.id] = { kind: "pending", msg: `updating to stable ${version}` };
+        reboot(d, 1400 + wait, () => { d.fw = version; d.update = null; delete res[d.id]; });
+        return;
+      }
+      const out = apply(d, act);
+      if (out.err) { failed++; res[d.id] = { kind: "err", msg: out.err }; return; }
+      ok++;
+      res[d.id] = { kind: "ok", msg: out.msg };
+      const clear = () => { if (res[d.id] && res[d.id].kind === "ok") delete res[d.id]; };
+      if (out.reboot) reboot(d, 500 + wait, () => later(() => { clear(); render(); }, 900));
+      else later(() => { clear(); render(); }, 2600);
+    });
+    stage = 3;
+    toast(failed ? `${LABEL[act]}: ${ok} done, ${failed} failed` : `${LABEL[act]}: ${ok} device(s) done`, failed > 0);
+    render();
+  };
+
+  const reset = () => {
+    run++; devices = seed(); sel = new Set(); res = {}; filter = ""; $("filter").value = "";
+    sort = { col: "name", dir: 1 }; scanning = false; asking = null; stage = 0;
+    $("toast").hidden = true; stamp(); render();
+  };
+
+  const scan = () => {
+    run++; scanning = true; asking = null; sel = new Set(); res = {}; devices = [];
+    render();
+    const found = seed();
+    found.forEach((d, n) => later(() => {
+      devices.push(d);
+      if (n === found.length - 1) { scanning = false; stamp(); toast(`Scan finished: ${found.length} devices`); }
+      render();
+    }, 300 + n * 240));
+  };
+
+  rows.addEventListener("click", (e) => {
+    const dismiss = e.target.closest("[data-dismiss]");
+    if (dismiss) { delete res[dismiss.dataset.dismiss]; render(); return; }
+    if (e.target.closest("input")) return;
+    const tr = e.target.closest("tr[data-id]");
+    if (tr) toggle(tr.dataset.id);
+  });
+  rows.addEventListener("change", (e) => { if (e.target.dataset.cb) toggle(e.target.dataset.cb); });
+  $("select-all").addEventListener("change", (e) => {
+    visible().filter((d) => !d.gen1).forEach((d) => (e.target.checked ? sel.add(d.id) : sel.delete(d.id)));
+    asking = null; render();
+  });
+  document.querySelector(".stats").addEventListener("click", (e) => {
+    const b = e.target.closest(".stat");
+    if (!b || b.disabled) return;
+    const list = ids(b.dataset.group);
+    sel = same(list) ? new Set() : new Set(list);
+    filter = ""; $("filter").value = ""; asking = null;
+    if (stage === 0 && b.dataset.group === "updates" && sel.size) stage = 1;
+    render();
+  });
+  bar.addEventListener("click", (e) => {
+    if (e.target.closest("[data-clear]")) { sel = new Set(); render(); return; }
+    if (e.target.closest("[data-no]")) { asking = null; if (stage === 2) stage = 1; render(); return; }
+    if (e.target.closest("[data-yes]")) { execute(asking); return; }
+    const b = e.target.closest("[data-act]");
+    if (!b) return;
+    const act = b.dataset.act;
+    if (CONFIRM.has(act)) { asking = act; if (stage === 1 && act === "update") stage = 2; render(); }
+    else execute(act);
+  });
+  $("filter").addEventListener("input", (e) => { filter = e.target.value; render(); });
+  $("dev-head").addEventListener("click", (e) => {
+    const th = e.target.closest("th[data-col]");
+    if (!th) return;
+    sort = { col: th.dataset.col, dir: sort.col === th.dataset.col ? -sort.dir : 1 };
+    render();
+  });
+  $("btn-scan").addEventListener("click", scan);
+  $("btn-refresh").addEventListener("click", () => {
+    const i = $("btn-refresh").querySelector("svg");
+    i.classList.add("spin");
+    setTimeout(() => { i.classList.remove("spin"); stamp(); }, 700);
+  });
+  $("demo-reset").addEventListener("click", reset);
+
+  stamp();
+  render();
+})();
+</script>
