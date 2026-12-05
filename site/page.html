@@ -423,7 +423,7 @@ footer { border-top: 1px solid var(--line); padding-block: 1.75rem 2.25rem; font
                   <th class="ctr c-auto" data-col="auto"><button type="button">Auto-update <svg class="i" aria-hidden="true"><use href="#i-chev"></use></svg></button></th>
                   <th class="ctr c-eco" data-col="eco"><button type="button">Eco <svg class="i" aria-hidden="true"><use href="#i-chev"></use></svg></button></th>
                   <th class="ctr c-mat" data-col="matter"><button type="button">Matter <svg class="i" aria-hidden="true"><use href="#i-chev"></use></svg></button></th>
-                  <th class="c-sig" data-col="rssi"><button type="button">Signal <svg class="i" aria-hidden="true"><use href="#i-chev"></use></svg></button></th>
+                  <th class="c-sig" data-col="rssi"><button type="button">Status <svg class="i" aria-hidden="true"><use href="#i-chev"></use></svg></button></th>
                 </tr>
               </thead>
               <tbody id="rows"></tbody>
@@ -465,7 +465,7 @@ footer { border-top: 1px solid var(--line); padding-block: 1.75rem 2.25rem; font
           <tr><td>Reboot</td><td>Restarts the selected devices. Asks you first.</td><td><code>Shelly.Reboot</code></td></tr>
         </tbody>
       </table>
-      <p class="foot-note">If a device says a change needs a restart, Shelly Home reboots it right away. The table also shows outputs, Matter, signal strength and uptime for every device.</p>
+      <p class="foot-note">If a device says a change needs a restart, Shelly Home reboots it right away. The table also shows outputs, Matter, signal strength, uptime and free memory for every device.</p>
     </div>
   </section>
 
@@ -570,13 +570,13 @@ footer { border-top: 1px solid var(--line); padding-block: 1.75rem 2.25rem; font
 
   // ---- demo: the dashboard's real behaviour with made-up devices -------------
   const seed = () => [
-    { id: "bath", name: "Bathroom mirror", app: "Mini1G4", key: "shelly1minig4-a1c3e5", ip: "192.168.1.34", fw: "2.0.1", update: "2.1.0", out: [{ t: "switch", n: "switch:0", on: false }], ble: false, ap: false, auto: false, eco: false, matter: true, rssi: -62, up: "12d 4h" },
-    { id: "bed", name: "Bedroom", app: "DimmerG4", key: "shellydimmerg4-b2d4f6", ip: "192.168.1.23", fw: "2.1.0", out: [{ t: "light", n: "light:0", on: false }], ble: true, ap: false, auto: true, eco: false, matter: true, rssi: -48, up: "3d 9h", restart: true },
-    { id: "hall", name: "Hallway", app: "DimmerG3", key: "shellydimmerg3-c3e5a7", ip: "192.168.1.39", fw: "2.1.0", out: [{ t: "light", n: "light:0", on: true }], ble: false, ap: true, auto: true, eco: false, matter: false, rssi: -55, up: "21d 2h" },
-    { id: "kit", name: "Kitchen ceiling", app: "DimmerG4", key: "shellydimmerg4-d4f6b8", ip: "192.168.1.21", fw: "2.0.1", update: "2.1.0", out: [{ t: "light", n: "light:0", on: true }], ble: true, ap: false, auto: true, eco: false, matter: true, rssi: -44, up: "12d 4h" },
-    { id: "blind", name: "Living room blinds", app: "S2PMG4", key: "shelly2pmg4-e5a7c9", ip: "192.168.1.103", fw: "2.0.1", update: "2.1.0", out: [{ t: "cover", n: "cover:0", state: "closed" }], ble: false, ap: false, auto: false, eco: false, matter: true, rssi: -58, up: "12d 4h" },
-    { id: "off", name: "Office", app: "DimmerG3", key: "shellydimmerg3-f6b8d1", ip: "192.168.1.57", fw: "2.1.0", out: [{ t: "light", n: "light:0", on: false }], ble: true, ap: false, auto: true, eco: true, matter: false, rssi: -39, up: "8d 17h" },
-    { id: "ter", name: "Terrace socket", app: "PlugSG3", key: "shellyplugsg3-a7c9e2", ip: "192.168.1.88", fw: "2.1.0", out: [{ t: "switch", n: "String lights", on: true }], ble: false, ap: true, auto: false, eco: false, matter: true, rssi: -71, up: "5d 1h" },
+    { id: "bath", name: "Bathroom mirror", app: "Mini1G4", key: "shelly1minig4-a1c3e5", ip: "192.168.1.34", fw: "2.0.1", update: "2.1.0", out: [{ t: "switch", n: "switch:0", on: false }], ble: false, ap: false, auto: false, eco: false, matter: true, rssi: -62, ram: [168, 336, 115], up: "12d 4h" },
+    { id: "bed", name: "Bedroom", app: "DimmerG4", key: "shellydimmerg4-b2d4f6", ip: "192.168.1.23", fw: "2.1.0", out: [{ t: "light", n: "light:0", on: false }], ble: true, ap: false, auto: true, eco: false, matter: true, rssi: -48, ram: [161, 334, 111], up: "3d 9h", restart: true },
+    { id: "hall", name: "Hallway", app: "DimmerG3", key: "shellydimmerg3-c3e5a7", ip: "192.168.1.39", fw: "2.1.0", out: [{ t: "light", n: "light:0", on: true }], ble: false, ap: true, auto: true, eco: false, matter: false, rssi: -55, ram: [104, 269, 51], up: "21d 2h" },
+    { id: "kit", name: "Kitchen ceiling", app: "DimmerG4", key: "shellydimmerg4-d4f6b8", ip: "192.168.1.21", fw: "2.0.1", update: "2.1.0", out: [{ t: "light", n: "light:0", on: true }], ble: true, ap: false, auto: true, eco: false, matter: true, rssi: -44, ram: [161, 334, 111], up: "12d 4h" },
+    { id: "blind", name: "Living room blinds", app: "S2PMG4", key: "shelly2pmg4-e5a7c9", ip: "192.168.1.103", fw: "2.0.1", update: "2.1.0", out: [{ t: "cover", n: "cover:0", state: "closed" }], ble: false, ap: false, auto: false, eco: false, matter: true, rssi: -58, ram: [154, 330, 117], up: "12d 4h" },
+    { id: "off", name: "Office", app: "DimmerG3", key: "shellydimmerg3-f6b8d1", ip: "192.168.1.57", fw: "2.1.0", out: [{ t: "light", n: "light:0", on: false }], ble: true, ap: false, auto: true, eco: true, matter: false, rssi: -39, ram: [104, 269, 51], up: "8d 17h" },
+    { id: "ter", name: "Terrace socket", app: "PlugSG3", key: "shellyplugsg3-a7c9e2", ip: "192.168.1.88", fw: "2.1.0", out: [{ t: "switch", n: "String lights", on: true }], ble: false, ap: true, auto: false, eco: false, matter: true, rssi: -71, ram: [117, 265, 63], up: "5d 1h" },
     { id: "cel", name: "Cellar", app: "SHDM-2", key: "shdm-2-b8d1f3", ip: "192.168.1.90", fw: "1.14.0", gen1: true, out: [], ble: null, ap: null, auto: null, eco: null, matter: null, rssi: -66, up: "" },
   ].map((d) => ({ online: true, ...d }));
 
@@ -660,7 +660,7 @@ footer { border-top: 1px solid var(--line); padding-block: 1.75rem 2.25rem; font
       <td class="ctr c-auto">${flag(d.auto)}</td>
       <td class="ctr c-eco">${flag(d.eco)}</td>
       <td class="ctr c-mat">${flag(d.matter)}</td>
-      <td class="c-sig"><div class="sigrow"><span class="sig" data-l="${level(d.rssi)}"><i></i><i></i><i></i><i></i></span>${d.rssi} dBm</div>${d.up ? `<div class="up">up ${d.up}</div>` : ""}</td>
+      <td class="c-sig"><div class="sigrow"><span class="sig" data-l="${level(d.rssi)}"><i></i><i></i><i></i><i></i></span>${d.rssi} dBm</div>${d.up ? `<div class="up">up ${d.up}</div>` : ""}${d.ram ? `<div class="up" title="${d.ram[0]} of ${d.ram[1]} KB free · lowest since boot: ${d.ram[2]} KB">RAM ${d.ram[0]} KB free · low ${d.ram[2]} KB</div>` : ""}</td>
     </tr>`;
 
   const group = (label, ico, on, off) => `<span class="grp"><span>${icon(ico)}${label}</span><button class="abtn" type="button" data-act="${on}">on</button><button class="abtn" type="button" data-act="${off}">off</button></span>`;

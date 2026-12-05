@@ -33,7 +33,8 @@ in memory.
   Shelly, Gen1 to Gen4. The subnet can be changed in the UI and is remembered.
 - **Everything at a glance.** Name, model, IP, firmware and pending updates,
   relay/light/cover state, Bluetooth, Wi-Fi AP, auto-update, eco mode,
-  Matter, signal strength and uptime for all devices in one table.
+  Matter, signal strength, uptime and free memory for all devices in one
+  table.
 - **Batch actions.** Select any number of devices and switch Bluetooth, AP,
   auto-update, eco mode or relays on or off, install stable or beta firmware,
   or reboot. Changes that need a restart reboot the device automatically.
@@ -96,7 +97,7 @@ every 30 seconds on its own.
 
 | Column       | What it shows                                                                                         |
 |--------------|-------------------------------------------------------------------------------------------------------|
-| Device       | Name from the device config, model/app and the device id. Chips: *offline* (hover for the reason), *Gen1 · read-only*, *restart pending* (the device asks for a reboot to apply a config change). |
+| Device       | Name from the device config, model/app and the device id. Chips: *offline* (hover for the reason and when it last answered), *Gen1 · read-only*, *restart pending* (the device asks for a reboot to apply a config change). |
 | IP           | Link to the device's own web UI.                                                                       |
 | Firmware     | Running version. An amber chip shows an available stable update, a grey β chip an available beta.    |
 | Outputs      | One pill per switch, light or cover component with its name and state.                                |
@@ -105,7 +106,7 @@ every 30 seconds on its own.
 | Auto-update  | Whether a schedule job installs firmware automatically; hover for the channel.                        |
 | Eco          | Eco mode.                                                                                             |
 | Matter       | Whether Matter is enabled; hover for the number of fabrics.                                           |
-| Signal       | Wi-Fi RSSI as bars and dBm, plus uptime.                                                              |
+| Status       | Wi-Fi RSSI as bars and dBm, uptime, and free RAM with its lowest value since boot (`sys.ram_free`, `sys.ram_min_free`); hover the RAM line for the total. |
 
 Devices that stop answering stay in the list, greyed out, with their last
 known data; hover the *offline* chip for the error and when the device last
@@ -177,7 +178,7 @@ two seconds after the action.
 Every column header sorts; the first click sorts ascending, the second
 flips. IPs sort numerically, firmware by version (a beta sorts before the
 release it precedes), outputs by how many are on, flags in the order
-unknown → off → on, signal by dBm. The filter box matches name, IP, model,
+unknown → off → on, status by signal (dBm). The filter box matches name, IP, model,
 app, device id and firmware.
 
 ## Configuration

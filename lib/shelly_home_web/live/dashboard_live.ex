@@ -526,7 +526,7 @@ defmodule ShellyHomeWeb.DashboardLive do
                   <.sort_th col={:auto_update} sort={@sort} align={:center}>Auto-update</.sort_th>
                   <.sort_th col={:eco} sort={@sort} align={:center}>Eco</.sort_th>
                   <.sort_th col={:matter} sort={@sort} align={:center}>Matter</.sort_th>
-                  <.sort_th col={:signal} sort={@sort} class="pr-4">Signal</.sort_th>
+                  <.sort_th col={:signal} sort={@sort} class="pr-4">Status</.sort_th>
                 </tr>
               </thead>
               <tbody>
@@ -653,6 +653,14 @@ defmodule ShellyHomeWeb.DashboardLive do
                     </div>
                     <div :if={device.uptime} class="mt-0.5 text-[11px] text-base-content/45">
                       up {format_uptime(device.uptime)}
+                    </div>
+                    <div
+                      :if={device.ram}
+                      class="text-[11px] tabular-nums text-base-content/45"
+                      title={ram_title(device.ram)}
+                    >
+                      RAM {kb(device.ram.free)} KB free
+                      <span :if={device.ram.min_free}>· low {kb(device.ram.min_free)} KB</span>
                     </div>
                   </td>
                 </tr>
@@ -1190,6 +1198,13 @@ defmodule ShellyHomeWeb.DashboardLive do
   end
 
   defp format_uptime(_), do: "—"
+
+  defp kb(bytes), do: round(bytes / 1024)
+
+  defp ram_title(%{size: size, free: free, min_free: min_free}) do
+    now = "#{kb(free)} of #{kb(size)} KB free (#{round(free * 100 / size)} %)"
+    if min_free, do: "#{now} · lowest since boot: #{kb(min_free)} KB", else: now
+  end
 
   # hover text of the offline chip: why, since when, and whether the next
   # "Scan network" removes the device

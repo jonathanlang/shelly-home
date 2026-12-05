@@ -41,7 +41,9 @@ defmodule ShellyHome.Shelly.Device do
             updates: %{stable: nil, beta: nil},
             restart_required: false,
             uptime: nil,
-            rssi: nil
+            rssi: nil,
+            # %{size, free, min_free} in bytes; min_free is the lowest since boot
+            ram: nil
 
   @auto_update_timespec "0 0 0 * * 0,1,2,3,4,5,6"
 
@@ -135,7 +137,8 @@ defmodule ShellyHome.Shelly.Device do
         },
         restart_required: sys_status["restart_required"] == true,
         uptime: sys_status["uptime"],
-        rssi: get_in(status, ["wifi", "rssi"])
+        rssi: get_in(status, ["wifi", "rssi"]),
+        ram: ram(sys_status)
     }
   end
 
@@ -212,6 +215,14 @@ defmodule ShellyHome.Shelly.Device do
   end
 
   defp auto_update(_), do: nil
+
+  defp ram(%{"ram_size" => size, "ram_free" => free} = sys)
+       when is_integer(size) and is_integer(free) do
+    min_free = if is_integer(sys["ram_min_free"]), do: sys["ram_min_free"]
+    %{size: size, free: free, min_free: min_free}
+  end
+
+  defp ram(_), do: nil
 
   defp matter(config, status) do
     case Map.get(config, "matter") do

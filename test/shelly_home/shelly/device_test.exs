@@ -64,7 +64,10 @@ defmodule ShellyHome.Shelly.DeviceTest do
         "sys" => %{
           "available_updates" => %{"beta" => %{"version" => "2.0.1-beta2"}},
           "restart_required" => true,
-          "uptime" => 32_702
+          "uptime" => 32_702,
+          "ram_size" => 341_828,
+          "ram_free" => 163_976,
+          "ram_min_free" => 114_036
         },
         "matter" => %{"num_fabrics" => 0, "commissionable" => false},
         "wifi" => %{"sta_ip" => "192.168.1.39", "rssi" => -63},
@@ -85,6 +88,7 @@ defmodule ShellyHome.Shelly.DeviceTest do
       assert device.updates == %{stable: nil, beta: "2.0.1-beta2"}
       assert device.restart_required
       assert device.rssi == -63
+      assert device.ram == %{size: 341_828, free: 163_976, min_free: 114_036}
       assert [%{key: "light:0", type: "light", id: 0, on: false}] = device.outputs
     end
 

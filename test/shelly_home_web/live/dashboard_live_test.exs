@@ -208,6 +208,39 @@ defmodule ShellyHomeWeb.DashboardLiveTest do
     assert has_element?(view, ~s|#device-192-168-1-30 [title="timeout · last seen 3 h ago"]|)
   end
 
+  test "the status column shows free RAM and the low-water mark", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/")
+
+    devices = [
+      device("192.168.1.10", "Kitchen", %{
+        uptime: 90_000,
+        ram: %{size: 341_828, free: 163_976, min_free: 114_036}
+      }),
+      device("192.168.1.11", "Hall", %{ram: %{size: 275_552, free: 106_592, min_free: nil}}),
+      device("192.168.1.12", "Cellar")
+    ]
+
+    send(view.pid, {:devices, snapshot(devices)})
+
+    assert has_element?(view, "th", "Status")
+    refute has_element?(view, "th", "Signal")
+
+    assert has_element?(
+             view,
+             ~s|#device-192-168-1-10 [title="160 of 334 KB free (48 %) · lowest since boot: 111 KB"]|,
+             ~r/RAM 160 KB free\s+· low 111 KB/
+           )
+
+    assert has_element?(
+             view,
+             ~s|#device-192-168-1-11 [title="104 of 269 KB free (39 %)"]|,
+             "RAM 104 KB free"
+           )
+
+    refute has_element?(view, "#device-192-168-1-11", "low")
+    refute has_element?(view, "#device-192-168-1-12", "RAM")
+  end
+
   test "ago/2 picks a readable unit" do
     now = ~U[2026-12-05 12:00:00Z]
     ago = &ShellyHomeWeb.DashboardLive.ago(DateTime.add(now, -&1), now)
