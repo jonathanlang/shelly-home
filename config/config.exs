@@ -21,7 +21,10 @@ config :shelly_home, ShellyHome.Devices,
   # per-request HTTP timeout when talking to a device
   rpc_timeout: 4_000,
   # HTTP timeout for the discovery probe (GET /shelly)
-  scan_timeout: 2_500
+  scan_timeout: 2_500,
+  # a manual scan removes devices it doesn't find once they have been offline
+  # this long (:infinity keeps them until the app restarts)
+  forget_after_ms: 24 * 60 * 60 * 1000
 
 # Where user preferences (e.g. the last scanned subnet) are kept.
 # :auto means `defaults` on macOS and a JSON file elsewhere.

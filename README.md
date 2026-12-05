@@ -108,7 +108,14 @@ every 30 seconds on its own.
 | Signal       | Wi-Fi RSSI as bars and dBm, plus uptime.                                                              |
 
 Devices that stop answering stay in the list, greyed out, with their last
-known data. A rescan that no longer finds a device marks it offline too.
+known data; hover the *offline* chip for the error and when the device last
+answered. A rescan that no longer finds a device marks it offline too.
+
+Once a device has been offline for 24 hours, the next *Scan network* removes
+it if it doesn't find it again; the chip's hover text says so. The scan at
+app start never removes anything, and neither does a scan that finds no
+device at all (then the network is the likelier problem). A device that
+comes back later is simply discovered again.
 
 When no device answers at all, a red banner above the cards says so, with
 the last error and what to check. "host unreachable" or a scan that fails
@@ -186,6 +193,7 @@ app, device id and firmware.
 | `auto_scan`        | `true`             | Scan when the app starts.                                               |
 | `rpc_timeout`      | `4_000`            | HTTP timeout per request to a device.                                   |
 | `scan_timeout`     | `2_500`            | HTTP timeout for the discovery probe.                                   |
+| `forget_after_ms`  | `86_400_000` (24 h) | How long a device must be offline before *Scan network* removes it; `:infinity` keeps it until the app restarts. |
 | `unreachable_scan_ms` | `1_500`         | A scan of 14+ hosts that finds nothing faster than this counts as "network blocked". |
 
 `ShellyHome.Preferences` has one key, `store`: `:auto` (default), `:none`,
@@ -538,6 +546,10 @@ reboot. Select the device and use *Reboot*.
 **Everything is greyed out after a scan.** Devices that did not answer the
 last scan stay listed as offline with their last known data. Scan again once
 they are back.
+
+**A device I unplugged for good is still listed.** It stays as offline until
+it has been silent for 24 hours; after that, *Scan network* removes it.
+Quitting and restarting the app also clears it right away.
 
 ## Limits and ideas
 

@@ -267,6 +267,7 @@ defmodule ShellyHomeWeb.DashboardLive do
     |> assign(:last_refresh, snapshot.last_refresh)
     |> assign(:network, Map.get(snapshot, :network, :unknown))
     |> assign(:network_error, Map.get(snapshot, :network_error))
+    |> assign(:forget_after_ms, Map.get(snapshot, :forget_after_ms, :infinity))
     |> assign(:selected, MapSet.intersection(socket.assigns.selected, known))
     |> assign_visible()
     |> assign_stats()
@@ -575,7 +576,13 @@ defmodule ShellyHomeWeb.DashboardLive do
                   <td class="min-w-56">
                     <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span class="font-medium tracking-tight">{Device.display_name(device)}</span>
-                      <.chip :if={!device.online} tone={:ghost} title={device.error}>offline</.chip>
+                      <.chip
+                        :if={!device.online}
+                        tone={:ghost}
+                        title={offline_title(device, @forget_after_ms)}
+                      >
+                        offline
+                      </.chip>
                       <.chip :if={!device.supported?} tone={:ghost}>Gen1 · read-only</.chip>
                       <.chip :if={device.restart_required} tone={:info}>restart pending</.chip>
                     </div>
@@ -1183,6 +1190,30 @@ defmodule ShellyHomeWeb.DashboardLive do
   end
 
   defp format_uptime(_), do: "—"
+
+  # hover text of the offline chip: why, since when, and whether the next
+  # "Scan network" removes the device
+  defp offline_title(device, forget_after_ms) do
+    [
+      device.error,
+      device.last_seen && "last seen #{ago(device.last_seen)}",
+      Devices.forgettable?(device, forget_after_ms) && "Scan network removes it"
+    ]
+    |> Enum.filter(&is_binary/1)
+    |> Enum.join(" · ")
+  end
+
+  @doc false
+  def ago(%DateTime{} = at, now \\ DateTime.utc_now()) do
+    seconds = max(DateTime.diff(now, at), 0)
+
+    cond do
+      seconds < 90 -> "just now"
+      seconds < 90 * 60 -> "#{round(seconds / 60)} min ago"
+      seconds < 36 * 3600 -> "#{round(seconds / 3600)} h ago"
+      true -> "#{round(seconds / 86_400)} days ago"
+    end
+  end
 
   defp signal_level(rssi) when rssi >= -55, do: 4
   defp signal_level(rssi) when rssi >= -65, do: 3

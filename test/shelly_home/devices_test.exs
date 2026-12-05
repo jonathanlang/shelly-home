@@ -157,6 +157,112 @@ defmodule ShellyHome.DevicesTest do
     end
   end
 
+  describe "forgetting devices that are gone" do
+    alias ShellyHome.Shelly.Device
+
+    @day 24 * 60 * 60 * 1000
+
+    defp ago_ms(ms), do: DateTime.add(DateTime.utc_now(), -ms, :millisecond)
+
+    defp offline(ip, seen_ago_ms),
+      do: %Device{ip: ip, gen: 3, supported?: true, online: false, last_seen: ago_ms(seen_ago_ms)}
+
+    # a server whose scans find the plug at .10 and that already knows a
+    # device gone for two days (.20) and one gone for an hour (.30)
+    defp start_with_history(scanner \\ ShellyHome.OneDeviceScanner) do
+      name = :"devices_#{System.unique_integer([:positive])}"
+
+      start_supervised!(
+        {Devices,
+         name: name,
+         auto_scan: false,
+         refresh_interval: :infinity,
+         scanner: scanner,
+         load_details: & &1,
+         subnet: "192.168.1.0/24",
+         unreachable_scan_ms: 0,
+         forget_after_ms: @day},
+        id: name
+      )
+
+      :sys.replace_state(name, fn state ->
+        devices = %{
+          "192.168.1.20" => offline("192.168.1.20", 2 * @day),
+          "192.168.1.30" => offline("192.168.1.30", 60 * 60 * 1000)
+        }
+
+        %{state | devices: devices}
+      end)
+
+      Devices.subscribe()
+      name
+    end
+
+    defp ips(snapshot), do: snapshot.devices |> Enum.map(& &1.ip) |> Enum.sort()
+
+    test "a manual scan drops devices offline for longer than the window" do
+      server = start_with_history()
+
+      assert {:ok, _} = Devices.scan(server, [])
+      assert_receive {:devices, %{scanning?: false} = snap}
+      assert ips(snap) == ["192.168.1.10", "192.168.1.30"]
+
+      # the one gone for an hour stays, flagged offline
+      assert %Device{online: false, error: "not found in last scan"} =
+               Devices.get(server, "192.168.1.30")
+    end
+
+    test "the automatic scan keeps them" do
+      server = start_with_history()
+
+      send(server, :scan)
+      assert_receive {:devices, %{scanning?: false} = snap}
+      assert ips(snap) == ["192.168.1.10", "192.168.1.20", "192.168.1.30"]
+    end
+
+    test "a manual scan that finds nothing keeps them" do
+      server = start_with_history(ShellyHome.FakeScanner)
+
+      ExUnit.CaptureLog.capture_log(fn ->
+        assert {:ok, _} = Devices.scan(server, [])
+        assert_receive {:devices, %{scanning?: false} = snap}
+        assert ips(snap) == ["192.168.1.20", "192.168.1.30"]
+      end)
+    end
+
+    test "a manual scan asked for during the automatic one still forgets" do
+      server = start_with_history()
+
+      :ok = :sys.suspend(server)
+      send(server, :scan)
+      reply = Task.async(fn -> Devices.scan(server, []) end)
+      :ok = :sys.resume(server)
+      assert {:ok, _} = Task.await(reply)
+
+      assert_receive {:devices, %{scanning?: false} = snap}
+      assert ips(snap) == ["192.168.1.10", "192.168.1.30"]
+
+      # one scan only: the manual request joined the running one
+      assert_received {:devices, %{scanning?: true}}
+      refute_received {:devices, %{scanning?: true}}
+    end
+
+    test "the snapshot carries the window" do
+      assert %{forget_after_ms: @day} = Devices.snapshot(start_with_history())
+    end
+
+    test "forgettable?/3" do
+      now = DateTime.utc_now()
+      gone = offline("10.0.0.1", 2 * @day)
+
+      assert Devices.forgettable?(gone, @day, now)
+      refute Devices.forgettable?(offline("10.0.0.1", @day - 60_000), @day, now)
+      refute Devices.forgettable?(%{gone | online: true}, @day, now)
+      refute Devices.forgettable?(gone, :infinity, now)
+      assert Devices.forgettable?(%{gone | last_seen: nil}, @day, now)
+    end
+  end
+
   test "rejects an invalid subnet without scanning", %{server: server} do
     assert {:error, message} = Devices.scan(server, subnet: "300.1.1.x")
     assert message =~ "not a valid IPv4 address"

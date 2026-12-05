@@ -15,7 +15,8 @@ defmodule ShellyHomeWeb.DashboardLiveTest do
       last_scan: DateTime.utc_now(),
       last_refresh: DateTime.utc_now(),
       network: :ok,
-      network_error: nil
+      network_error: nil,
+      forget_after_ms: 24 * 60 * 60 * 1000
     }
   end
 
@@ -179,6 +180,44 @@ defmodule ShellyHomeWeb.DashboardLiveTest do
     # gone as soon as a device answers again
     send(view.pid, {:devices, snapshot([device("192.168.1.10", "Kitchen")])})
     refute has_element?(view, "#network-banner")
+  end
+
+  test "the offline chip says when a device was last seen and whether a scan drops it", %{
+    conn: conn
+  } do
+    {:ok, view, _html} = live(conn, ~p"/")
+    seen = fn hours -> DateTime.add(DateTime.utc_now(), -hours * 3600) end
+
+    devices = [
+      device("192.168.1.10", "Kitchen"),
+      device("192.168.1.20", "Old dimmer", %{
+        online: false,
+        error: "host unreachable",
+        last_seen: seen.(50)
+      }),
+      device("192.168.1.30", "Hall", %{online: false, error: "timeout", last_seen: seen.(3)})
+    ]
+
+    send(view.pid, {:devices, snapshot(devices)})
+
+    assert has_element?(
+             view,
+             ~s|#device-192-168-1-20 [title="host unreachable · last seen 2 days ago · Scan network removes it"]|
+           )
+
+    assert has_element?(view, ~s|#device-192-168-1-30 [title="timeout · last seen 3 h ago"]|)
+  end
+
+  test "ago/2 picks a readable unit" do
+    now = ~U[2026-12-05 12:00:00Z]
+    ago = &ShellyHomeWeb.DashboardLive.ago(DateTime.add(now, -&1), now)
+
+    assert ago.(30) == "just now"
+    assert ago.(5 * 60) == "5 min ago"
+    assert ago.(89 * 60) == "89 min ago"
+    assert ago.(3 * 3600) == "3 h ago"
+    assert ago.(36 * 3600) == "2 days ago"
+    assert ago.(31 * 86_400) == "31 days ago"
   end
 
   test "columns sort by clicking the header", %{conn: conn} do

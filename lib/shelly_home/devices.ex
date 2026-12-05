@@ -8,6 +8,10 @@ defmodule ShellyHome.Devices do
   * Known devices are re-polled every `refresh_interval` ms and on demand.
   * Every change is broadcast on the `"devices"` PubSub topic as
     `{:devices, snapshot}`.
+  * Devices that stop answering stay listed as offline. A manual scan (one
+    requested through `scan/2`) forgets those it doesn't find once they have
+    been silent for `forget_after_ms` (default 24 h); the automatic startup
+    scan never does, and neither does a scan that finds nothing at all.
   * The snapshot carries a `network` status: `:ok` while at least one device
     answers, `:unreachable` when none does (with the most common error in
     `network_error`), `:unknown` before anything is known. Devices going
@@ -36,6 +40,8 @@ defmodule ShellyHome.Devices do
   # above this many devices changing at once, log one summary line instead
   @max_individual_change_logs 5
 
+  @default_forget_after_ms 24 * 60 * 60 * 1000
+
   defstruct devices: %{},
             subnet: nil,
             default_subnet: nil,
@@ -47,6 +53,7 @@ defmodule ShellyHome.Devices do
             refresh_ref: nil,
             scan_started: nil,
             scan_quiet: false,
+            scan_prune: false,
             network: :unknown,
             network_error: nil,
             config: []
@@ -68,6 +75,9 @@ defmodule ShellyHome.Devices do
   Pass `subnet: "192.168.2.x"` to scan a different subnet. The new subnet is
   kept for later scans until the application restarts, and previously known
   devices are dropped. Returns the (normalized) subnet being scanned.
+
+  This is the manual scan: it also forgets devices it doesn't find that have
+  been offline for longer than `forget_after_ms` (see `forgettable?/3`).
   """
   @spec scan(GenServer.server(), keyword()) :: {:ok, String.t()} | {:error, String.t()}
   def scan(server \\ __MODULE__, opts) when is_list(opts) do
@@ -83,6 +93,20 @@ defmodule ShellyHome.Devices do
 
   @doc "Look up a single device by IP."
   def get(server \\ __MODULE__, ip), do: GenServer.call(server, {:get, ip})
+
+  @doc """
+  Whether the next manual scan would forget `device` if it doesn't find it:
+  the device is offline and was last seen at least `forget_after_ms` ago.
+  `:infinity` never forgets.
+  """
+  @spec forgettable?(Device.t(), non_neg_integer() | :infinity, DateTime.t()) :: boolean()
+  def forgettable?(device, forget_after_ms, now \\ DateTime.utc_now())
+  def forgettable?(%Device{online: true}, _forget_after_ms, _now), do: false
+  def forgettable?(_device, :infinity, _now), do: false
+  def forgettable?(%Device{last_seen: nil}, _forget_after_ms, _now), do: true
+
+  def forgettable?(%Device{last_seen: seen}, forget_after_ms, now),
+    do: DateTime.diff(now, seen, :millisecond) >= forget_after_ms
 
   # -- callbacks --------------------------------------------------------------
 
@@ -127,7 +151,7 @@ defmodule ShellyHome.Devices do
   def handle_call({:scan, opts}, _from, state) do
     case Keyword.fetch(opts, :subnet) do
       :error ->
-        {:reply, {:ok, state.subnet}, start_scan(state)}
+        {:reply, {:ok, state.subnet}, start_scan(state, prune: true)}
 
       {:ok, _input} when state.scanning? ->
         {:reply, {:error, "a scan is already running"}, state}
@@ -135,7 +159,7 @@ defmodule ShellyHome.Devices do
       {:ok, input} ->
         case Scanner.normalize(input) do
           {:ok, subnet} when subnet == state.subnet ->
-            {:reply, {:ok, subnet}, start_scan(state)}
+            {:reply, {:ok, subnet}, start_scan(state, prune: true)}
 
           {:ok, subnet} ->
             Logger.info("switching scan subnet to #{subnet}")
@@ -175,12 +199,24 @@ defmodule ShellyHome.Devices do
 
     found = Map.new(devices, &{&1.ip, &1})
     duration = System.monotonic_time(:millisecond) - (state.scan_started || 0)
+    missing = Map.drop(state.devices, Map.keys(found))
 
-    # keep devices that vanished, but flag them offline
+    # A manual scan forgets devices that have been gone for a while. Not when
+    # it found nothing at all: then the network is the likelier culprit.
+    {forgotten, stale} =
+      if state.scan_prune and found != %{} do
+        forget_after = forget_after(state.config)
+        now = DateTime.utc_now()
+        Map.split_with(missing, fn {_ip, d} -> forgettable?(d, forget_after, now) end)
+      else
+        {%{}, missing}
+      end
+
+    log_forgotten(Map.values(forgotten))
+
+    # keep the rest, but flag them offline
     stale =
-      state.devices
-      |> Map.drop(Map.keys(found))
-      |> Map.new(fn {ip, d} -> {ip, Device.mark_offline(d, "not found in last scan")} end)
+      Map.new(stale, fn {ip, d} -> {ip, Device.mark_offline(d, "not found in last scan")} end)
 
     merged = Map.merge(stale, found)
     log_changes(state.devices, Map.values(merged))
@@ -206,6 +242,7 @@ defmodule ShellyHome.Devices do
           scanning?: false,
           scan_ref: nil,
           scan_started: nil,
+          scan_prune: false,
           last_scan: DateTime.utc_now(),
           last_refresh: DateTime.utc_now()
       }
@@ -243,7 +280,7 @@ defmodule ShellyHome.Devices do
     cond do
       ref == state.scan_ref ->
         Logger.error("scan crashed: #{inspect(reason)}")
-        {:noreply, broadcast(%{state | scanning?: false, scan_ref: nil})}
+        {:noreply, broadcast(%{state | scanning?: false, scan_ref: nil, scan_prune: false})}
 
       ref == state.refresh_ref ->
         Logger.error("refresh crashed: #{inspect(reason)}")
@@ -259,7 +296,10 @@ defmodule ShellyHome.Devices do
   # -- internals --------------------------------------------------------------
 
   defp start_scan(state, opts \\ [])
-  defp start_scan(%{scanning?: true} = state, _opts), do: state
+
+  # a manual scan asked for while another one runs: that one's result counts
+  defp start_scan(%{scanning?: true} = state, opts),
+    do: %{state | scan_prune: state.scan_prune or Keyword.get(opts, :prune, false)}
 
   defp start_scan(state, opts) do
     quiet = Keyword.get(opts, :quiet, false)
@@ -267,6 +307,7 @@ defmodule ShellyHome.Devices do
     subnet = state.subnet
     scanner = Keyword.get(config, :scanner, Scanner)
     scan_timeout = Keyword.get(config, :scan_timeout, 2_500)
+    loader = loader(config)
 
     task =
       Task.Supervisor.async_nolink(ShellyHome.TaskSupervisor, fn ->
@@ -274,7 +315,7 @@ defmodule ShellyHome.Devices do
           subnet
           |> scanner.scan(timeout: scan_timeout)
           |> Enum.map(fn {ip, info} -> Device.from_info(ip, info) end)
-          |> load_all()
+          |> load_all(loader)
 
         {:scan_result, devices}
       end)
@@ -286,6 +327,7 @@ defmodule ShellyHome.Devices do
       | scanning?: true,
         scan_ref: task.ref,
         scan_quiet: quiet,
+        scan_prune: Keyword.get(opts, :prune, false),
         scan_started: System.monotonic_time(:millisecond)
     })
   end
@@ -303,18 +345,20 @@ defmodule ShellyHome.Devices do
     if targets == [] do
       state
     else
+      loader = loader(state.config)
+
       task =
         Task.Supervisor.async_nolink(ShellyHome.TaskSupervisor, fn ->
-          {:refresh_result, load_all(targets)}
+          {:refresh_result, load_all(targets, loader)}
         end)
 
       broadcast(%{state | refreshing?: true, refresh_ref: task.ref})
     end
   end
 
-  defp load_all(devices) do
+  defp load_all(devices, loader) do
     devices
-    |> Task.async_stream(&load_details/1,
+    |> Task.async_stream(loader,
       max_concurrency: @refresh_concurrency,
       ordered: true,
       timeout: 30_000,
@@ -446,6 +490,24 @@ defmodule ShellyHome.Devices do
 
   defp label(device), do: "#{Device.display_name(device)} (#{device.ip})"
 
+  defp log_forgotten(devices) do
+    for d <- devices do
+      reason =
+        if d.last_seen,
+          do: "not seen since #{Calendar.strftime(d.last_seen, "%Y-%m-%d %H:%M UTC")}",
+          else: "never answered"
+
+      Logger.info("#{label(d)} removed from the list: #{reason}")
+    end
+
+    :ok
+  end
+
+  defp forget_after(config), do: Keyword.get(config, :forget_after_ms, @default_forget_after_ms)
+
+  # tests swap the device I/O out
+  defp loader(config), do: Keyword.get(config, :load_details, &__MODULE__.load_details/1)
+
   # keep the choice for the next start; the default needs no entry
   defp remember_subnet(subnet, state) do
     store = preferences_store(state.config)
@@ -476,7 +538,8 @@ defmodule ShellyHome.Devices do
       last_scan: state.last_scan,
       last_refresh: state.last_refresh,
       network: state.network,
-      network_error: state.network_error
+      network_error: state.network_error,
+      forget_after_ms: forget_after(state.config)
     }
   end
 
