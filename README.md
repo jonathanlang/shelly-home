@@ -339,8 +339,10 @@ mode changes a few things:
 
 ### Building
 
-Needs Elixir, `xz`, and Zig in the version Burrito asks for (currently
-0.16.0, `brew install zig`). The bundled runtime is Burrito's universal
+Needs Elixir, `xz`, and Zig in exactly the version Burrito asks for
+(currently 0.16.0). When Homebrew's `zig` has moved on, install the
+versioned keg next to it (`brew install zig@0.16`); the build script picks
+it up by itself. The bundled runtime is Burrito's universal
 macOS build of OTP 29.0.5; the build script downloads it once into `.otp/`
 and compiles the release with that very runtime, so bytecode and runtime
 always match. (Homebrew's Erlang links OpenSSL dynamically and would not run

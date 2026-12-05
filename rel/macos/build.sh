@@ -4,7 +4,9 @@
 #   rel/macos/build.sh              # Apple Silicon (macos_arm)
 #   rel/macos/build.sh macos_intel  # Intel Macs
 #
-# Needs Elixir, Zig (the version Burrito asks for, `brew install zig`) and xz.
+# Needs Elixir, xz and Zig in exactly the version Burrito asks for. If the
+# default `zig` is a different version, a versioned Homebrew keg such as
+# zig@0.16 (`brew install zig@0.16`) is used instead.
 # The Erlang runtime that ends up in the app is Burrito's universal macOS
 # build of OTP $OTP_VERSION (see mix.exs). It is downloaded once into .otp/ and
 # also used to compile the release, so bytecode and runtime always match.
@@ -35,6 +37,23 @@ if [ ! -x "$OTP_DIR/bin/erl" ]; then
 fi
 export PATH="$OTP_DIR/bin:$PATH"
 export SHELLY_HOME_ERTS="$OTP_TARBALL"
+
+# Burrito refuses any Zig but the one it pins
+ZIG_WANT="$(sed -nE 's/.*@zig_version_expected %Version\{major: ([0-9]+), minor: ([0-9]+), patch: ([0-9]+)\}.*/\1.\2.\3/p' deps/burrito/lib/burrito.ex)"
+if [ "$(zig version 2>/dev/null || true)" != "$ZIG_WANT" ]; then
+  ZIG_KEG="zig@${ZIG_WANT%.*}"
+  for prefix in /opt/homebrew /usr/local; do
+    if [ "$("$prefix/opt/$ZIG_KEG/bin/zig" version 2>/dev/null || true)" = "$ZIG_WANT" ]; then
+      export PATH="$prefix/opt/$ZIG_KEG/bin:$PATH"
+      break
+    fi
+  done
+fi
+if [ "$(zig version 2>/dev/null || true)" != "$ZIG_WANT" ]; then
+  echo "Burrito needs Zig $ZIG_WANT; install it with: brew install zig@${ZIG_WANT%.*}" >&2
+  exit 1
+fi
+echo "==> using Zig $ZIG_WANT from $(command -v zig)"
 echo "==> using $(erl -noshell -eval 'io:format("OTP ~s (erts ~s)",[erlang:system_info(otp_release), erlang:system_info(version)]), halt().') from $OTP_DIR"
 
 echo "==> compiling with the packaged runtime"
